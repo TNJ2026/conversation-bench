@@ -371,7 +371,7 @@ def export(folder):
         groups.setdefault(key,{})[r['product']]=r
     groups=[g for g in groups.values() if set(g)=={a['id'] for a in plan['arms']}]
     if not groups: raise ValueError('没有所有配置均已结案的可评审组；不支持的中断用例不导出')
-    print(review_v3.export(folder,groups))
+    print(review_v3.export(folder,groups,plan=plan))
 
 
 def main():

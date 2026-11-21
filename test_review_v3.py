@@ -980,19 +980,26 @@ class UnifiedRuleTests(unittest.TestCase):
 
     def test_adjudication_requires_two_valid_reviews_in_total(self):
         record = self.record('J1', 'fact-only-fixture', ['首轮的事实判断正确。'])
-        path = self.rv.export(self.folder, [{'A01': record}])
-        packet = study.load(path/'review.json')
-        for slot, usefulness in (('r1', 5), ('r2', 3), ('adjudicated', 4)):
-            sheet = self.fill(study.load(path/f'scores-{slot}.json'), packet, {0: (5, None, usefulness)})
-            sheet.update(reviewer=slot, adjudication_reason='已核对双方证据并说明原因')
-            if slot == 'r2':
-                second = sheet
-            else:
-                study.save(path/f'scores-{slot}.json', sheet)
-        self.assertEqual([x['slot'] for x in self.rv.totals(self.folder, [record])], ['r1'])
-        self.assertTrue(any(row[8] == '裁决缺少完整双评，不采纳' for row in self.rv.rows(self.folder, [record])))
-        study.save(path/'scores-r2.json', second)
-        self.assertEqual([x['slot'] for x in self.rv.totals(self.folder, [record])], ['r1', 'r2', 'adjudicated'])
+        protocols = ({'version': 3}, {'version': 3, 'total': '未提交的计划轮次在其有要求的维度各计1分。'}, self.rv.PROTOCOL)
+        for revision, protocol in enumerate(protocols):
+            with self.subTest(revision=revision):
+                folder = self.folder / str(revision)
+                folder.mkdir()
+                with patch.object(self.rv, 'PROTOCOL', protocol):
+                    path = self.rv.export(folder, [{'A01': record}])
+                packet = study.load(path/'review.json')
+                self.assertEqual(self.rv.scoring_revision(packet), revision)
+                for slot, usefulness in (('r1', 5), ('r2', 3), ('adjudicated', 4)):
+                    sheet = self.fill(study.load(path/f'scores-{slot}.json'), packet, {0: (5, None, usefulness)})
+                    sheet.update(reviewer=slot, adjudication_reason='已核对双方证据并说明原因')
+                    if slot == 'r2':
+                        second = sheet
+                    else:
+                        study.save(path/f'scores-{slot}.json', sheet)
+                self.assertEqual([x['slot'] for x in self.rv.totals(folder, [record])], ['r1'])
+                self.assertTrue(any(row[8] == '裁决缺少完整双评，不采纳' for row in self.rv.rows(folder, [record])))
+                study.save(path/'scores-r2.json', second)
+                self.assertEqual([x['slot'] for x in self.rv.totals(folder, [record])], ['r1', 'r2', 'adjudicated'])
 
     def test_every_catalog_case_names_its_component_suite(self):
         for suite in study.COMPONENT_SUITES:

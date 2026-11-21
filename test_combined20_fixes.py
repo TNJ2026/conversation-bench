@@ -1,12 +1,15 @@
 """Regressions for the Combined20 case review: checks accept equivalent answers, links bind the
 right requirements, frozen repair tests catch common wrong fixes, and the Extension10 hidden
 regressions separate correct and wrong repairs. No model calls."""
+from contextlib import redirect_stdout
+import io
 import os
 from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -19,6 +22,7 @@ import study
 
 
 COMBINED20_DIGEST = '55b4d091be25af6c5420b54317c8a07eab7ad7bafc6c09c48d352b7ba421dd6d'
+EARLY_PROTOCOL = {'version': 3, 'total': '未提交的计划轮次在其有要求的维度各计1分。'}
 
 
 def cases():
@@ -489,6 +493,13 @@ class ScoringRuleTests(unittest.TestCase):
             self.validate(packet, self.sheet(packet, statuses, fact=2, instruction=5, usefulness=5, counts=(1, 0)))
         self.validate(packet, self.sheet(packet, statuses, fact=2, instruction=5, usefulness=5, counts=(1, 1)))
 
+    def test_invalid_scoring_revisions_are_rejected(self):
+        packet = self.packet('length-fixture')
+        for invalid in (-1, review.SCORING_REVISION + 1, '1', True, 1.0, None):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, '不支持的评分口径版本'):
+                packet['protocol'] = {'scoring_revision': invalid}
+                self.validate(packet, self.sheet(packet, ['met'], instruction=5))
+
     def test_failed_decisive_check_only_allows_missed(self):
         link = dict(id='R2', check='整条回复与约定文本一致', **{'pass': False}, decisive=True)
         packet = self.packet('brief-fixture', links=[link])
@@ -515,19 +526,42 @@ class Combined20TotalTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.folder = Path(self.temp.name)
 
-    def records(self, unfinished=()):
+    def historical_catalog(self, revision):
+        """Recreate the two case definitions that changed since the early releases."""
+        catalog = cases()
+        stacked = catalog['guard-stacked-format']
+        original = next(c for c in study.load_catalog('v3-combined10') if c['id'] == stacked['id'])
+        catalog[stacked['id']] = dict(original, revision=3, auto=stacked['auto'])
+        brief = catalog['format-brief-revision']
+        time_check = next(rule for rule in brief['turns'][1]['checks'] if rule.get('label') == '给出指定复核时间')
+        brief['revision'] = 4
+        time_check['fail_unless'] = r'[0-9０-９]\s*[:：]\s*[0-9０-９]|[0-9０-９零〇一二三四五六七八九十两]\s*[点點时時]'
+        if revision == 'a7c7451':
+            brief['revision'] = 3
+            time_check.pop('fail_unless')
+            time_check['pattern'] = (r'(?<![0-9０-９])[0０]?[9９]\s*[:：]\s*[3３][0０](?![0-9０-９])|'
+                                     r'(?<![0-9０-９])(?:[0０]?[9９]|九)\s*[点點时時]\s*'
+                                     r'(?:半|(?:三十|[3３][0０](?![0-9０-９]))\s*分?)')
+        return list(catalog.values())
+
+    def records(self, unfinished=(), *, catalog=None):
         out = []
-        for n, c in enumerate(study.load_catalog('v3-combined20'), 1):
+        for n, c in enumerate(catalog if catalog is not None else cases().values(), 1):
             turns = c['turns'][:1] if c['id'] in unfinished else c['turns']
             out.append(dict(job=f'J{n:03}', product='A01', status='failed' if c['id'] in unfinished else 'completed',
-                            case=c, initial_files={}, turns=[dict(prompt=t['prompt'], answer='作答内容示例文本', checks=[],
+                            case=c, case_hash=study.digest(c), initial_files={},
+                            turns=[dict(prompt=t['prompt'], answer='作答内容示例文本', checks=[],
                                                                    files={}, artifacts={}) for t in turns]))
         return out
 
-    def score(self, records, usefulness_by_goal, *, amend=None):
+    def plan(self, records):
+        return dict(suite='v3-combined20', jobs=[dict(id=r['job'], case=r['case'], case_hash=r['case_hash']) for r in records])
+
+    def score(self, records, usefulness_by_goal, *, amend=None, plan=None, path=None, product='A01'):
         goal_of = {i: g for g, ids in study.COMBINED20_GOALS.items() for i in ids}
-        with patch.object(review, 'recorded_verifications', return_value={}):
-            path = review.export(self.folder, [{'A01': r} for r in records])
+        if path is None:
+            with patch.object(review, 'recorded_verifications', return_value={}):
+                path = review.export(self.folder, [{r['product']: r} for r in records], plan=plan)
         packet = study.load(path/'review.json')
         sheet = study.load(path/'scores-r1.json')
         sheet.update(reviewer='r', review_type='human', independent=True)
@@ -546,7 +580,8 @@ class Combined20TotalTests(unittest.TestCase):
         study.save(path/'scores-r1.json', sheet)
         review.validate_sheet(sheet, packet, review.digest(packet))
         with patch.object(study, 'load_catalog', side_effect=AssertionError('report must use the frozen case hashes')):
-            return {row['suite']: row for row in review.totals(self.folder, records)}
+            return {row['suite']: row for row in review.totals(path.parent, records)
+                    if row['export'] == path.name and row['product'] == product}
 
     def expected(self, records, usefulness_by_goal, unfinished=()):
         goal_of = {i: g for g, ids in study.COMBINED20_GOALS.items() for i in ids}
@@ -591,40 +626,92 @@ class Combined20TotalTests(unittest.TestCase):
         self.assertAlmostEqual(rows['Combined20·证据与来源判断']['total'], goals['证据与来源判断'])
 
     def test_partial_export_has_no_combined20_row(self):
-        records = [r for r in self.records() if r['case']['id'] != 'format-brief-revision']
-        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
+        planned = self.records()
+        records = [r for r in planned if r['case']['id'] != 'format-brief-revision']
+        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5), plan=self.plan(planned))
         self.assertNotIn(review.COMBINED20, rows)
         self.assertFalse(any(key.startswith(review.COMBINED20) for key in rows))
 
     def test_historical_case_revision_does_not_complete_combined20(self):
         records = self.records()
+        plan = self.plan(records)
         record = records[0]
         original = next(c for c in study.load_catalog('v3-combined10') if c['id'] == record['case']['id'])
         self.assertNotEqual(original, record['case'])
-        record['case'] = original
-        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
-        self.assertNotIn(review.COMBINED20, rows)
-        self.assertFalse(any(key.startswith(review.COMBINED20) for key in rows))
+        record.update(case=original, case_hash=study.digest(original))
+        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5), plan=plan)
+        self.assertIsNone(rows[review.COMBINED20]['total'])
+        self.assertIn('题目版本与冻结组合不匹配', rows[review.COMBINED20]['withheld_reason'])
+        self.assertFalse(any(key.startswith(review.COMBINED20+'·') for key in rows))
 
-    def test_first_combined20_export_without_manifest_still_reports_canonical_lineup(self):
-        records = self.records()
-        expected = review.digest(review.combined20_manifest([{'case': r['case']} for r in records]))
-        protocol = {'version': 3, 'total': '未提交的计划轮次在其有要求的维度各计1分。'}
-        with patch.object(review, 'PROTOCOL', protocol), \
-             patch.object(review, 'combined20_manifest', return_value=None), \
-             patch.object(review, 'UNVERSIONED_COMBINED20_MANIFEST_HASHES', {expected}):
+    def test_released_combined20_exports_use_real_frozen_lineups_with_extra_versions(self):
+        release_hashes = {
+            'a7c7451': '340fa3f70b0b60e0a5040524ca5d909bb6c8a6beed40ed2616270e1845c4813c',
+            '9dd991d': 'cf6324bf71296ae3468590599418bf32c2070db8a488e382735843a1a74ce88f',
+        }
+        for release, expected in release_hashes.items():
+            with self.subTest(release=release):
+                records = self.records(catalog=self.historical_catalog(release))
+                self.assertEqual(review.digest(review.combined20_manifest(self.plan(records), [])), expected)
+                versions = {(r['case']['id'], r['case_hash']): r for r in records}
+                matched, = review.unversioned_combined20_manifests(versions)
+                self.assertEqual(review.digest(matched), expected)
+                extra, = self.records(catalog=[cases()['format-brief-revision']])
+                records.append(dict(extra, job='J021'))
+                with patch.object(review, 'PROTOCOL', EARLY_PROTOCOL), \
+                     patch.object(review, 'combined20_manifest', return_value=None):
+                    rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
+                self.assertEqual(rows[review.COMBINED20]['total'], 100)
+                self.assertEqual(rows[review.COMBINED20]['repeats']['format-brief-revision']['attempts'], 1)
+                self.assertEqual(sum(key.startswith(review.COMBINED20) for key in rows), 6)
+
+    def test_two_matching_legacy_lineups_are_reported_as_ambiguous(self):
+        records = self.records(catalog=self.historical_catalog('a7c7451'))
+        other = next(c for c in self.historical_catalog('9dd991d') if c['id'] == 'format-brief-revision')
+        records.append(dict(records[-1], job='J021', case=other, case_hash=study.digest(other)))
+        with patch.object(review, 'PROTOCOL', EARLY_PROTOCOL), patch.object(review, 'combined20_manifest', return_value=None):
             rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
-        self.assertEqual(rows[review.COMBINED20]['total'], 100)
+        self.assertIsNone(rows[review.COMBINED20]['total'])
+        self.assertIn('同时匹配多个历史题目组合', rows[review.COMBINED20]['withheld_reason'])
+
+    def test_desktop_and_batch_reexport_historical_plan_without_loading_current_catalog(self):
+        source = self.records(catalog=self.historical_catalog('9dd991d'))
+        products = ['A01', 'A02']
+        for entry in ('desktop', 'batch'):
+            with self.subTest(entry=entry):
+                folder = self.folder / entry
+                path = folder/'plan.json'
+                records = [dict(r, job=f'{r["job"]}-{product}', product=product, mode='audit', repeat=1, valid=True,
+                                protocol=dict(method='desktop', isolated=True, unexposed=True))
+                           for r in source for product in products]
+                plan = dict(self.plan(records), products=products, arms=[{'id': p} for p in products])
+                study.save(path, plan)
+                for r in records:
+                    study.save(study.record_path(path, {'id': r['job']}), r)
+                with patch.object(study, 'load_catalog', side_effect=ValueError('当前题库无法加载')), \
+                     patch.object(review, 'recorded_verifications', return_value={}), redirect_stdout(io.StringIO()):
+                    if entry == 'desktop':
+                        study.blind(SimpleNamespace(plan=str(path)))
+                    else:
+                        codexrun.export(folder)
+                exported, = (p for p in folder.glob('blind-*') if p.is_dir())
+                packet = study.load(exported/'review.json')
+                self.assertEqual(packet['combined20']['case_hashes'], {r['case']['id']: r['case_hash'] for r in source})
+                for product in products:
+                    rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5), path=exported, product=product)
+                    self.assertEqual(rows[review.COMBINED20]['total'], 100)
 
     def test_case_versions_do_not_share_repeat_counts_or_scores(self):
         records = self.records()
+        plan = self.plan(records)
         record = records[0]
         original = next(c for c in study.load_catalog('v3-combined10') if c['id'] == record['case']['id'])
-        records.append(dict(record, job='J021', case=original))
-        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
+        records.append(dict(record, job='J021', case=original, case_hash=study.digest(original)))
+        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5), plan=plan)
         case_id = original['id']
         component = rows[original['suite']]
         self.assertIsNone(component['total'])
+        self.assertEqual(component['withheld_reason'], '同一题包含多个版本')
         self.assertTrue(all(dim['mean'] is None for dim in component['dimensions'].values()))
         versions = {key: value for key, value in component['repeats'].items() if key.startswith(case_id + '@')}
         self.assertEqual(len(versions), 2)
@@ -651,6 +738,10 @@ class Combined20TotalTests(unittest.TestCase):
         self.assertIsNone(total['total'])
         self.assertTrue(all(dim['mean'] is None for dim in total['dimensions'].values()))
         self.assertEqual((total['undetermined'], total['unscored']), (1, 0))
+        self.assertEqual(total['withheld_reason'], '同轮同维度并存不可判定与已知未满足项')
+        table = review.totals_markdown([total])
+        self.assertIn('暂缓原因', table)
+        self.assertIn(total['withheld_reason'], table)
 
     def test_all_na_attempt_is_counted_as_undetermined_not_unscored(self):
         record = next(r for r in self.records() if r['case']['id'] == 'format-tsv-revision')
@@ -665,6 +756,32 @@ class Combined20TotalTests(unittest.TestCase):
         total = rows['v3-extension10']
         self.assertIsNone(total['total'])
         self.assertEqual((total['undetermined'], total['unscored']), (4, 0))
+        self.assertEqual(total['withheld_reason'], '无有效评分')
+
+    def test_revision_one_retains_original_na_totals_and_missing_grade_count(self):
+        records = self.records(catalog=self.historical_catalog('9dd991d'))
+
+        def amend(sample, turn, status):
+            if status is None and sample['case']['id'] == 'format-tsv-revision':
+                for req in turn['requirements']:
+                    req.update(status='na', note='完整答复文本无法核对')
+                for field in review.FIELDS:
+                    turn[field].update(score=None, evidence=[])
+            elif status and sample['case']['id'] == 'format-brief-revision' and turn['number'] == 2:
+                requirements = {r['id']: r for r in turn['requirements']}
+                requirements['R1'].update(status=status, note='首行事实有已知错误')
+                requirements['R3'].update(status='na', note='时间证据无法核对')
+                turn['factuality'].update(score=None, evidence=[])
+
+        for status in ('missed', 'partial', None):
+            with self.subTest(status=status), patch.object(review, 'PROTOCOL', EARLY_PROTOCOL), \
+                 patch.object(review, 'combined20_manifest', return_value=None):
+                rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5),
+                                  amend=lambda sample, turn: amend(sample, turn, status))
+                expected = (None, 1, 0) if status is None else (100, 0, 1)
+                for suite in ('v3-extension10', 'Combined20·硬格式约束', review.COMBINED20):
+                    total = rows[suite]
+                    self.assertEqual((total['total'], total['unscored'], total['undetermined']), expected)
 
     def test_stacked_format_reminders_can_lose_factuality_points(self):
         record = next(r for r in self.records() if r['case']['id'] == 'guard-stacked-format')
