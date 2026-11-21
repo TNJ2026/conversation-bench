@@ -162,9 +162,11 @@ class PacketTests(unittest.TestCase):
 
 class CatalogTests(unittest.TestCase):
     def test_combined20_preserves_case_order_and_balances_goals(self):
-        old = study.load_catalog('v3-combined10')
+        inherited = [case['id'] for suite in study.COMPONENT_SUITES for case in study.load_catalog(suite)
+                     if case['id'] not in study.COMBINED20_EXCLUDED]
         new = study.load_catalog('v3-combined20')
-        self.assertEqual([case['id'] for case in new[:len(old)]], [case['id'] for case in old])
+        self.assertEqual(len(inherited), 10)
+        self.assertEqual([case['id'] for case in new[:len(inherited)]], inherited)
         self.assertEqual(sum(len(case['turns']) for case in new), 43)
         self.assertEqual([len(group) for group in study.COMBINED20_GOALS.values()], [4] * 5)
         grouped = [case_id for group in study.COMBINED20_GOALS.values() for case_id in group]
@@ -237,11 +239,10 @@ class Guard4Tests(unittest.TestCase):
         self.assertEqual(set(new) - set(old), set(self.cases()))
         self.assertEqual(sum(len(c['turns']) for c in study.load_catalog('v3-combined11')), 26)
 
-    def test_combined10_only_drops_shipment_from_combined11(self):
-        old = study.load_catalog('v3-combined11')
-        current = study.load_catalog('v3-combined10')
-        self.assertEqual(current, [c for c in old if c['id'] != 'adv-shipment-update'])
-        self.assertEqual(sum(len(c['turns']) for c in current), 23)
+    def test_retired_combined10_is_not_available_for_new_runs_or_exports(self):
+        self.assertNotIn('v3-combined10', study.SUITES)
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(ValueError, 'Combined10 已停用'):
+            review.export(Path(d), [], plan={'suite': 'v3-combined10'})
 
     def test_every_guard_requirement_is_well_formed_and_links_real_checks(self):
         for c in self.cases().values():
@@ -907,7 +908,7 @@ class UnifiedRuleTests(unittest.TestCase):
         self.assertAlmostEqual(both[1]['total'], (5 + 5 + 4) / 3 * 20)
         self.assertEqual(self.rv.totals_markdown([]), '')
 
-    def test_legacy_total_still_skips_unfinished_attempts(self):
+    def test_retired_scoring_protocol_is_reported_without_totals(self):
         records = [
             self.record('J1', 'fact-only-fixture', ['首轮结论已核对。']),
             self.record('J2', 'multi-turn-fixture', ['第一轮证据已核对。']),
@@ -917,8 +918,8 @@ class UnifiedRuleTests(unittest.TestCase):
         packet = study.load(path/'review.json')
         sheet = self.fill(study.load(path/'scores-r1.json'), packet, dict.fromkeys(range(2), (5, None, 5)))
         study.save(path/'scores-r1.json', sheet)
-        total, = self.rv.totals(self.folder, records)
-        self.assertEqual((total['total'], total['samples'], total['unfinished']), (100, 1, 1))
+        self.assertEqual(self.rv.totals(self.folder, records), [])
+        self.assertTrue(any('不支持的评分口径版本' in row[-1] for row in self.rv.rows(self.folder, records)))
 
     def test_totals_keep_component_suites_apart(self):
         easy = dict(self.cases['fact-only-fixture'], suite='v3-advanced5')
@@ -980,8 +981,8 @@ class UnifiedRuleTests(unittest.TestCase):
 
     def test_adjudication_requires_two_valid_reviews_in_total(self):
         record = self.record('J1', 'fact-only-fixture', ['首轮的事实判断正确。'])
-        protocols = ({'version': 3}, {'version': 3, 'total': '未提交的计划轮次在其有要求的维度各计1分。'}, self.rv.PROTOCOL)
-        for revision, protocol in enumerate(protocols):
+        protocols = ({'version': 3, 'total': '未提交的计划轮次在其有要求的维度各计1分。'}, self.rv.PROTOCOL)
+        for revision, protocol in enumerate(protocols, 1):
             with self.subTest(revision=revision):
                 folder = self.folder / str(revision)
                 folder.mkdir()

@@ -1,6 +1,6 @@
 # Challenge3 高难度挑战
 
-`v3-challenge3` 共 3 题、7 轮，纳入 `v3-combined20`、`v3-combined10`、`v3-combined11` 和 `v3-combined8`。也可单独运行。
+`v3-challenge3` 共 3 题、7 轮，纳入 `v3-combined20`、`v3-combined11` 和 `v3-combined8`。也可单独运行。
 
 | 用例 | 主要验收 |
 |---|---|

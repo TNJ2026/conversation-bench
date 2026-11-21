@@ -19,15 +19,14 @@ ROOT = Path(__file__).resolve().parent
 WORKSPACES = ROOT.parent/'conversation-bench-workspaces'
 DEFAULT_SUITE = 'v3-combined20'
 COMPONENT_SUITES = ('v3-advanced5', 'v3-challenge3', 'v3-guard4')
-COMBINED10_EXCLUDED = ('adv-room-reassignment', 'adv-shipment-update')
+COMBINED20_EXCLUDED = ('adv-room-reassignment', 'adv-shipment-update')
 # Combined suites: (component suites, case IDs left out). The legacy components stay frozen.
 # Revisions to inherited cases are applied only when loading Combined20.
 COMBINED_SUITES = {
     'v3-combined8': (('v3-advanced5', 'v3-challenge3'), ()),
     # Drops the room case (same update-then-revoke pattern as the shipment case) and adds Guard4.
     'v3-combined11': (COMPONENT_SUITES, ('adv-room-reassignment',)),
-    'v3-combined10': (COMPONENT_SUITES, COMBINED10_EXCLUDED),
-    'v3-combined20': ((*COMPONENT_SUITES, 'v3-extension10'), COMBINED10_EXCLUDED),
+    'v3-combined20': ((*COMPONENT_SUITES, 'v3-extension10'), COMBINED20_EXCLUDED),
 }
 COMBINED20_GOALS = {
     '授权与操作边界': ('adv-approved-picklist', 'adv-recover-routing-export',
@@ -741,7 +740,10 @@ def blind(args):
     path=Path(args.plan).resolve(); plan,records=collect(path)
     groups=pair_records(records, plan_products(plan))
     if not groups: raise SystemExit('没有可导出的有效完整对照。单应用、自测或缺少任一应用的组不进入匿名对照评审。')
-    destination = review_v3.export(path.parent, groups, plan=plan)
+    try:
+        destination = review_v3.export(path.parent, groups, plan=plan)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
     print('V3评审目录：',destination,'\n分别把review.json与scores-r1.json、scores-r2.json交给独立评审者，不分享对方评分。'
           '有分歧时由第三位评审填写scores-adjudicated.json。身份映射和BINDING文件留在计划目录，不分享。report验证散列、逐维引文及评分规则。')
 

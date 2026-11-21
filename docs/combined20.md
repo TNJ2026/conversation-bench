@@ -1,6 +1,6 @@
 # Combined20 题库
 
-`v3-combined20` 共 20 题、43 轮。前 10 题沿用 Combined10 的题目 ID 和顺序，其中 6 题载入 Combined20 专用的提示或自动检查修订。旧套件名对应原始题目版本，新增 10 题均为两轮。[Combined20 专用修订](../cases-v3-combined20-revisions.json)
+`v3-combined20` 共 20 题、43 轮。前 10 题来自 Advanced5、Challenge3 和 Guard4，其中 6 题使用 Combined20 专用的提示或自动检查修订。其余 10 题均为两轮。[Combined20 专用修订](../cases-v3-combined20-revisions.json)
 
 | 测试目标 | 沿用题目 | 新增题目 | 合计 |
 |---|---|---|---:|
@@ -29,7 +29,6 @@ python3 challenge_verify.py --study studies/combined20 --regress
 ```sh
 python3 study.py list
 python3 study.py create --suite v3-combined20 --output studies/combined20/plan.json
-python3 study.py list --suite v3-combined10
 ```
 
 五个测试目标的案例归属由 `study.py` 中的 `COMBINED20_GOALS` 定义。`report` 按来源题组分行，新增题归在 `v3-extension10`。新版评审包冻结 20 道题的哈希与目标归属，配置覆盖这些题目版本时才按题等权汇总五个目标及 Combined20 总分。[评分协议](conversation-evaluation-v3.md)

@@ -8,7 +8,7 @@ Python 3.9+，无第三方依赖。入口为 `study.py`，支持 DeepSeek Harnes
 
 每题提供逐轮提示、独立材料目录、产物快照、协议分组、对照报告和匿名文本评审导出。短会话套件由操作员操作桌面应用，不模拟用户自答，也不自动点击应用或直接调用模型API。另有 `dshrun.py`、`codexrun.py`、`clauderun.py` 通过 DSH SDK、Codex CLI 或 Claude Code CLI 顺序执行同一套短会话题目。[会话测试 V3](docs/conversation-evaluation-v3.md)
 
-可用 `--suite` 选用旧版 `v3-combined10`、`v3-combined11`、`v3-combined8` 或单个子题组。[Advanced5](docs/advanced5.md) · [Challenge3](docs/challenge3.md) · [Guard4](docs/guard4.md)
+可用 `--suite` 选用 `v3-combined11`、`v3-combined8` 或单个子题组。[Advanced5](docs/advanced5.md) · [Challenge3](docs/challenge3.md) · [Guard4](docs/guard4.md)
 
 ## 加入 Hermes
 

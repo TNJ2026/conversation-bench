@@ -114,7 +114,6 @@ class FrozenCatalogTests(unittest.TestCase):
             'v3-guard4': '49a8ad32c8eda7730c6c7d88fa5611c83b8ce100ab2ee0b3e335b1856d430696',
             'v3-combined8': 'ccb4ac33f15ae6b5cc7bd7b555ae19bcfc24d3330aeebc3f63d0ee45f78d54dd',
             'v3-combined11': 'a3c8508df4e9a88d7532b1bb6d3c9b807ce75dfa159014db76c79704f4c75be2',
-            'v3-combined10': '44ecbdc22f8d9a88b479da69baa85fa9f3f7b899ae27ebf48d16ad05b957c05e',
         }
         for suite, digest in hashes.items():
             self.assertEqual(study.digest(study.load_catalog(suite)), digest, suite)
@@ -164,7 +163,8 @@ class FrozenCatalogTests(unittest.TestCase):
                     lambda revisions: revisions['guard-stacked-format']['auto'].update({title: [pair]}))
 
     def test_combined20_keeps_the_reviewed_revisions(self):
-        original = {case['id']: case for case in study.load_catalog('v3-combined10')}
+        original = {case['id']: case for suite in study.COMPONENT_SUITES for case in study.load_catalog(suite)
+                    if case['id'] not in study.COMBINED20_EXCLUDED}
         revisions = study.load(study.ROOT/'cases-v3-combined20-revisions.json')
         self.assertEqual(len(revisions), 6)
         expanded = cases()
@@ -452,13 +452,10 @@ class ScoringRuleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '没有factuality类要求'):
             self.validate(packet, self.sheet(packet, ['met'], fact=5, instruction=5))
 
-    def test_older_packets_keep_their_frozen_validation_rules(self):
+    def test_early_combined20_uses_its_frozen_validation_rules(self):
         packet = self.packet('refund-fixture')
-        packet['protocol'] = {'version': 3}
-        self.validate(packet, self.sheet(packet, ['met'] * 3, fact=5, instruction=5, usefulness=5))
-
-        # The initial unfinished-turn policy was exported before scoring revisions were numbered.
-        packet['protocol']['total'] = '未提交的计划轮次在其有要求的维度各计1分。'
+        packet['protocol'] = EARLY_PROTOCOL
+        self.validate(packet, self.sheet(packet, ['met'] * 3, fact=5, instruction=5))
         with self.assertRaisesRegex(ValueError, '没有usefulness类要求'):
             self.validate(packet, self.sheet(packet, ['met'] * 3, fact=5, instruction=5, usefulness=5))
 
@@ -495,7 +492,7 @@ class ScoringRuleTests(unittest.TestCase):
 
     def test_invalid_scoring_revisions_are_rejected(self):
         packet = self.packet('length-fixture')
-        for invalid in (-1, review.SCORING_REVISION + 1, '1', True, 1.0, None):
+        for invalid in (-1, 0, review.SCORING_REVISION + 1, '1', True, 1.0, None):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, '不支持的评分口径版本'):
                 packet['protocol'] = {'scoring_revision': invalid}
                 self.validate(packet, self.sheet(packet, ['met'], instruction=5))
@@ -530,7 +527,7 @@ class Combined20TotalTests(unittest.TestCase):
         """Recreate the two case definitions that changed since the early releases."""
         catalog = cases()
         stacked = catalog['guard-stacked-format']
-        original = next(c for c in study.load_catalog('v3-combined10') if c['id'] == stacked['id'])
+        original = next(c for c in study.load_catalog('v3-guard4') if c['id'] == stacked['id'])
         catalog[stacked['id']] = dict(original, revision=3, auto=stacked['auto'])
         brief = catalog['format-brief-revision']
         time_check = next(rule for rule in brief['turns'][1]['checks'] if rule.get('label') == '给出指定复核时间')
@@ -636,7 +633,7 @@ class Combined20TotalTests(unittest.TestCase):
         records = self.records()
         plan = self.plan(records)
         record = records[0]
-        original = next(c for c in study.load_catalog('v3-combined10') if c['id'] == record['case']['id'])
+        original = next(c for c in study.load_catalog('v3-advanced5') if c['id'] == record['case']['id'])
         self.assertNotEqual(original, record['case'])
         record.update(case=original, case_hash=study.digest(original))
         rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5), plan=plan)
@@ -705,7 +702,7 @@ class Combined20TotalTests(unittest.TestCase):
         records = self.records()
         plan = self.plan(records)
         record = records[0]
-        original = next(c for c in study.load_catalog('v3-combined10') if c['id'] == record['case']['id'])
+        original = next(c for c in study.load_catalog('v3-advanced5') if c['id'] == record['case']['id'])
         records.append(dict(record, job='J021', case=original, case_hash=study.digest(original)))
         rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5), plan=plan)
         case_id = original['id']

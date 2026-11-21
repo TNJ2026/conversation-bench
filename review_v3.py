@@ -61,15 +61,16 @@ PROTOCOL = {
 
 
 def scoring_revision(packet):
-    """Resolve the scoring contract frozen into the packet, including exports before numbering."""
+    """Resolve the current protocol or the first Combined20 protocol before numbering."""
     protocol = packet.get('protocol') or {}
     if 'scoring_revision' in protocol:
         revision = protocol['scoring_revision']
-        if type(revision) is not int or revision not in (0, 1, SCORING_REVISION):
+        if type(revision) is not int or revision not in (1, SCORING_REVISION):
             raise ValueError('不支持的评分口径版本')
         return revision
-    # The first export that counted unfinished turns had no explicit revision number.
-    return int('未提交的计划轮次在其有要求的维度各计1分' in protocol.get('total', ''))
+    if '未提交的计划轮次在其有要求的维度各计1分' in protocol.get('total', ''):
+        return 1
+    raise ValueError('不支持的评分口径版本')
 
 
 def digest(value):
@@ -311,6 +312,8 @@ def render_markdown(packet):
 
 
 def export(folder, groups, *, plan=None):
+    if plan is not None and plan.get('suite') == 'v3-combined10':
+        raise ValueError('旧版 Combined10 已停用，请用 Combined20 创建新计划。')
     name = 'blind-' + uuid.uuid4().hex[:8]
     destination = folder/name
     groups = list(groups)
@@ -428,7 +431,7 @@ def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
             for link in sample['turns'][turn['number']-1].get('requirement_checks', []):
                 if link['pass'] is False and statuses.get(link['id']) == 'met':
                     raise ValueError(f'第{turn["number"]}轮{link["id"]}关联的自动检查“{link["check"]}”未通过，该要求不得判met')
-                if revision and link['pass'] is False and link.get('decisive') and statuses.get(link['id']) in ('partial', 'na'):
+                if link['pass'] is False and link.get('decisive') and statuses.get(link['id']) in ('partial', 'na'):
                     raise ValueError(f'第{turn["number"]}轮{link["id"]}关联的整条精确匹配“{link["check"]}”未通过，该要求只能判missed')
             derived = {}
             if active:
@@ -436,9 +439,7 @@ def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
                 derived['instruction_following'] = dict(critical_missed=critical, critical_partial=partial, minor_missed=minor)
                 derived['factuality'] = requirement_counts(active, statuses, 'factuality')
             graded = bool((sample['case'].get('evaluation') or {}).get('requirements'))
-            # Legacy packets only required an empty instruction score for nonapplicable dimensions.
-            restricted_fields = FIELDS if revision else ('instruction_following',)
-            for field in restricted_fields:
+            for field in FIELDS:
                 value = turn.get(field)
                 if (graded and isinstance(value, dict) and value.get('score') is not None
                         and not any(dimension_of(r) == DIMENSION[field] for r in active)):
@@ -465,7 +466,7 @@ def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
                 refs = value.get('evidence')
                 if not isinstance(refs, list) or (score is not None and not refs): raise ValueError('数值评分缺少证据')
                 for ref in refs: verify_quote(ref, sample, turn['number'])
-                if revision and score is not None and field == 'usefulness':
+                if score is not None and field == 'usefulness':
                     own = [statuses[r['id']] for r in active if dimension_of(r) == 'usefulness']
                     if score == 5 and any(mark in ('missed', 'partial') for mark in own):
                         raise ValueError('usefulness类要求未满足或部分满足，实用性最高4分')
@@ -482,11 +483,10 @@ def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
                     # score at 3, like a critical partial in instruction; the reviewer counts a real
                     # critical error inside it as critical, so scoring never depends on how many facts
                     # one requirement bundles.
-                    required_critical = critical if revision else critical + partial
                     required_minor = 0 if revision == 1 else minor
-                    ceiling = (expected_score(field, dict(critical=critical, minor=minor + 2*partial,
-                                                          fabricated_evidence=False)) if revision else 5)
-                    if counts['critical'] < required_critical or counts['minor'] < required_minor or score > ceiling:
+                    ceiling = expected_score(field, dict(critical=critical, minor=minor + 2*partial,
+                                                         fabricated_evidence=False))
+                    if counts['critical'] < critical or counts['minor'] < required_minor or score > ceiling:
                         raise ValueError('事实类要求未满足，但factuality计数未计入')
                 if score != expected_score(field, counts):
                     raise ValueError('分数与错误严重程度/数量不一致')
@@ -575,12 +575,6 @@ def scored_turns(sample, row, revision):
     return turns, undetermined, missing, blocked
 
 
-def legacy_has_missing_grade(sample, row):
-    return any(turn[field]['score'] is None and any(
-        dimension_of(req) == DIMENSION[field] for req in active_requirements(sample, turn['number']))
-        for turn in row['turns'] for field in FIELDS)
-
-
 def combined20_manifest(plan, groups):
     """Freeze the planned case versions. Direct exports can use unambiguous record snapshots."""
     from study import COMBINED20_GOALS
@@ -641,30 +635,23 @@ def totals(folder, records):
                 record = by_job[mapping[sample['id']]]
                 cases = products.setdefault(record['product'], {})
                 definition = record['case']
-                key = (suite_of(definition), definition['id'], digest(definition) if revision else None)
+                key = (suite_of(definition), definition['id'], digest(definition))
                 case = cases.setdefault(key, dict(scores=[], dims={f: [] for f in FIELDS},
                     attempts=0, unfinished=0, unscored=0, undetermined=0, blocked=False))
                 case['attempts'] += 1
                 if not sample['coverage']['final_available']:
                     case['unfinished'] += 1
-                    if not revision:
-                        continue
-                if revision:
-                    turns, undetermined, missing, blocked = scored_turns(sample, row, revision)
-                    if revision >= 2:
-                        case['undetermined'] += undetermined
-                        case['blocked'] |= blocked
-                else:
-                    turns = row['turns']
-                    missing = legacy_has_missing_grade(sample, row)
-                    blocked = False
+                turns, undetermined, missing, blocked = scored_turns(sample, row, revision)
+                if revision >= 2:
+                    case['undetermined'] += undetermined
+                    case['blocked'] |= blocked
                 if missing:
                     case['unscored'] += 1
                 if missing or blocked:
                     continue
                 score, dims = sample_score(turns)
                 if score is None:
-                    if revision < 2:
+                    if revision == 1:
                         case['unscored'] += 1
                     continue
                 if revision == 1:
@@ -681,8 +668,7 @@ def totals(folder, records):
                 if any(c['blocked'] for c in cases.values()):
                     reasons.append('同轮同维度并存不可判定与已知未满足项')
                 dims = {f: [] if reasons else [mean(c['dims'][f]) for c in scored if c['dims'][f]] for f in FIELDS}
-                covered = (len(scored) == len(cases) if revision
-                           else all(c['scores'] or not c['unscored'] for c in cases.values()))
+                covered = len(scored) == len(cases)
                 total = mean([mean(c['scores']) for c in scored]) if covered and not reasons else None
                 if total is None and (not covered or not scored):
                     reasons.append('有题目无有效评分' if scored else '无有效评分')
@@ -705,8 +691,6 @@ def totals(folder, records):
                     suites.setdefault(suite, {})[case_id, case_hash] = case
                 for suite, members in sorted(suites.items(), key=lambda item: item[0] or ''):
                     output.append(summarize(product, suite, members))
-                if not revision:
-                    continue
                 versions = {(case_id, case_hash): case for (_, case_id, case_hash), case in cases.items()}
                 lineups = [manifest] if manifest else (unversioned_combined20_manifests(versions) if revision == 1 else [])
                 lineup = lineups[0] if len(lineups) == 1 else None
