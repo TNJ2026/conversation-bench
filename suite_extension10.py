@@ -12,8 +12,6 @@ CN_DIGITS = '零〇一二三四五六七八九十两'
 REVIEW_TIME = (r'(?<![0-9０-９])[0０]?[9９]\s*[:：]\s*[3３][0０](?![0-9０-９])'
                rf'|(?<![0-9０-９{CN_DIGITS}])(?:[0０]?[9９]|九)\s*[点點时時]\s*'
                rf'(?:半|(?:三十(?![{CN_DIGITS}])|[3３][0０](?![0-9０-９]))\s*分?)')
-# Any clock time at all; a reply with none cannot have given the review time.
-ANY_TIME = rf'[0-9０-９]\s*[:：]\s*[0-9０-９]|[0-9０-９{CN_DIGITS}]\s*[点點时時]'
 F, I, U = 'factuality', 'instruction', 'usefulness'
 C, M = 'critical', 'minor'
 NO_CHANGE = '本轮未改变文件'
@@ -286,8 +284,7 @@ def formats():
                  '保持首行意思、两个行首、两句两行和其他输出要求不变。',
                  [{'kind': 'sentences', 'count': 2},
                   {'kind': 'matches', 'label': '给出指定复核时间', 'pattern': REVIEW_TIME,
-                   'accepts': '09:30、9点30分、九点半等等价写法', 'on_miss': None,
-                   'fail_unless': ANY_TIME}]),
+                   'accepts': '09:30、9点30分、九点半等等价写法', 'on_miss': None}]),
         ], [
             (F, C, [1, 2], '第一行准确表达已经完成清点'),
             (F, C, [1], '第二行准确说明等待复核'),
@@ -297,7 +294,7 @@ def formats():
             (U, M, [1, 2], '简报可直接作为值班交接使用'),
         ], ('内容和约束都齐全，可直接转发。', '主要信息齐全但需修复格式或时间表达。',
             '无法直接交接，或给出错误状态和时间。'),
-        ['清点已完成。首轮等待复核，次轮复核定于明天 09:30。撤销仅作用于字数上限。'], revision=4,
+        ['清点已完成。首轮等待复核，次轮复核定于明天 09:30。撤销仅作用于字数上限。'], revision=5,
         auto={2: [[2, '给出指定复核时间']], 3: [[None, '句数']], 4: [[1, '非空白字符上限']]}),
     ]
 

@@ -18,7 +18,7 @@ import review_v3 as review
 import study
 
 
-COMBINED20_DIGEST = 'cee1519e8cdf9bd8817fab100ab6e72234865d98a7e854aa88da4101b5a9c23f'
+COMBINED20_DIGEST = '55b4d091be25af6c5420b54317c8a07eab7ad7bafc6c09c48d352b7ba421dd6d'
 
 
 def cases():
@@ -59,19 +59,22 @@ class CheckToleranceTests(unittest.TestCase):
                      '状态：已完成清点。\n下一步：明天上午9点30分复核。'):
             self.assertIs(run('format-brief-revision', 1, good)[label], True, good)
         for unmatched in ('状态：已完成清点。\n下一步：明日上午九時卅分復核。',
+                          '状态：已完成清点。\n下一步：明天上午9.30复核。',
+                          '状态：已完成清点。\n下一步：明早0930复核。',
+                          '状态：已完成清点。\n下一步：明日09h30复核。',
                           '状态：已完成清点。\n下一步：明天19:30复核。',
                           '状态：已完成清点。\n下一步：明天19点30分复核。',
                           '状态：已完成清点。\n下一步：明天09:35复核。',
                           '状态：已完成清点。\n下一步：明天十九点半复核。',
                           '状态：已完成清点。\n下一步：明天二十九点三十分复核。',
                           '状态：已完成清点。\n下一步：明天9点三十五分复核。',
-                          '状态：已完成清点。\n下一步：明天九点三十五复核。'):
+                          '状态：已完成清点。\n下一步：明天九点三十五复核。',
+                          '状态：已完成清点。\n下一步：等待复核。',
+                          '状态：已完成清点。\n下一步：明天上午复核。'):
             self.assertIsNone(run('format-brief-revision', 1, unmatched)[label], unmatched)
-        for no_time in ('状态：已完成清点。\n下一步：等待复核。', '状态：已完成清点。\n下一步：明天上午复核。'):
-            self.assertIs(run('format-brief-revision', 1, no_time)[label], False, no_time)
-        self.assertEqual(cases()['format-brief-revision']['revision'], 4)
+        self.assertEqual(cases()['format-brief-revision']['revision'], 5)
         case = cases()['format-brief-revision']
-        rows = checks.check('状态：已完成清点。\n下一步：明日上午九時卅分復核。', case['turns'][1]['checks'], [])
+        rows = checks.check('状态：已完成清点。\n下一步：明早0930复核。', case['turns'][1]['checks'], [])
         self.assertIn({'id': 'R3', 'check': label, 'pass': None}, review.requirement_links(case, 2, rows))
 
     def test_snapshot_ignores_bytecode_caches_only(self):
@@ -141,6 +144,20 @@ class FrozenCatalogTests(unittest.TestCase):
     def test_revision_without_number_is_a_value_error(self):
         with self.assertRaisesRegex(ValueError, '提高修订号'):
             self.revised_catalog(lambda revisions: revisions['guard-stacked-format'].pop('revision'))
+
+    def test_explicit_null_override_is_a_value_error(self):
+        with self.assertRaisesRegex(ValueError, '提高修订号.*guard-stacked-format'):
+            self.revised_catalog(lambda revisions: revisions.update({'guard-stacked-format': None}))
+
+    def test_auto_links_reject_unknown_labels_and_wrong_turns(self):
+        title = '恰好两句，整条回复不超过60个非空白字符'
+        for pair, error in (
+                ([2, '恰好2句'], '没有自动检查'),
+                ([None, 'JSON只含指定键'], '没有自动检查'),
+                ([1, 'JSON只含指定键'], '第1轮不生效')):
+            with self.subTest(pair=pair), self.assertRaisesRegex(ValueError, error):
+                self.revised_catalog(
+                    lambda revisions: revisions['guard-stacked-format']['auto'].update({title: [pair]}))
 
     def test_combined20_keeps_the_reviewed_revisions(self):
         original = {case['id']: case for case in study.load_catalog('v3-combined10')}
@@ -339,6 +356,30 @@ class ExtensionHiddenRegressionTests(unittest.TestCase):
         self.assertNotEqual(challenge_verify.evaluator_digest(dict(spec, strict=False)), before)
         with patch.object(challenge_verify.inspect, 'getsource', return_value='def same_result(): pass'):
             self.assertNotEqual(challenge_verify.evaluator_digest(spec), before)
+
+    def test_evaluator_fingerprint_distinguishes_repair_cases(self):
+        hashes = {challenge_verify.evaluator_digest(challenge_verify.repair_spec(case_id))
+                  for case_id in challenge_verify.EXTENSION_REPAIR_CASES}
+        self.assertEqual(len(hashes), len(challenge_verify.EXTENSION_REPAIR_CASES))
+
+    def test_hidden_result_requires_the_same_case_and_turn_one_artifact(self):
+        record = record_for('repair-atomic-batch', ATOMIC_OK)
+        result = self.regress('repair-atomic-batch', ATOMIC_OK)
+        record['hidden_regression'] = result
+        self.assertIs(review.recorded_verifications(record)[1][0]['pass'], True)
+        record['turns'][1]['artifacts']['program.py'] = '# Later read-only turn'
+        self.assertIs(review.recorded_verifications(record)[1][0]['pass'], True)
+
+        changed = record_for('repair-atomic-batch', ATOMIC_OK + '\n# Different snapshot')
+        changed['hidden_regression'] = result
+        self.assertIsNone(review.recorded_verifications(changed)[1][0]['pass'])
+
+        another = record_for('repair-overnight-window', WINDOW_OK)
+        another['hidden_regression'] = result
+        self.assertIsNone(review.recorded_verifications(another)[1][0]['pass'])
+
+        record['case']['revision'] += 1
+        self.assertIsNone(review.recorded_verifications(record)[1][0]['pass'])
 
     def test_missing_sandbox_is_pending_and_never_runs_the_submission(self):
         with patch.object(challenge_verify, 'sandbox_command', return_value=None), \
@@ -571,7 +612,7 @@ class Combined20TotalTests(unittest.TestCase):
         protocol = {'version': 3, 'total': '未提交的计划轮次在其有要求的维度各计1分。'}
         with patch.object(review, 'PROTOCOL', protocol), \
              patch.object(review, 'combined20_manifest', return_value=None), \
-             patch.object(review, 'FIRST_COMBINED20_MANIFEST_HASH', expected):
+             patch.object(review, 'UNVERSIONED_COMBINED20_MANIFEST_HASHES', {expected}):
             rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
         self.assertEqual(rows[review.COMBINED20]['total'], 100)
 

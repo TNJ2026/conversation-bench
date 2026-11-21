@@ -285,10 +285,17 @@ def same_result(spec, got, want):
 
 
 def evaluator_digest(spec):
-    """Identify the reference cases, the code that observes submitted results and how they are compared."""
-    comparison = inspect.getsource(same_result) + repr(spec['strict'])
+    """Identify the selected regression, its harness, and how results are compared."""
+    settings = json.dumps({key: spec[key] for key in ('artifact', 'request', 'strict')}, sort_keys=True)
     return hashlib.sha256(spec['hidden'].read_bytes() + b'\0' + spec['bootstrap'].encode()
-                          + b'\0' + comparison.encode()).hexdigest()
+                          + b'\0' + inspect.getsource(same_result).encode() + b'\0' + settings.encode()).hexdigest()
+
+
+def regression_subject(case, source):
+    """Identify the frozen case and the captured repair actually used for this result."""
+    definition = json.dumps(case, sort_keys=True, ensure_ascii=False).encode()
+    return dict(case_id=case['id'], case_sha256=hashlib.sha256(definition).hexdigest(),
+                artifact_sha256=None if source is None else hashlib.sha256(source.encode()).hexdigest())
 
 
 def regress(record, timeout=60, *, seed=None):
@@ -306,7 +313,7 @@ def regress(record, timeout=60, *, seed=None):
     source = turns[0].get('artifacts', {}).get(artifact)
     hidden = spec['hidden'].read_text(encoding='utf-8')
     base = dict(turn=1, hidden_sha256=hashlib.sha256(hidden.encode()).hexdigest(),
-                evaluator_sha256=evaluator_digest(spec))
+                evaluator_sha256=evaluator_digest(spec), subject=regression_subject(record['case'], source))
     if source is None:
         return dict(base, **{'pass': False}, summary=f'第1轮快照中没有 {artifact}')
     seed = secrets.randbits(64) if seed is None else seed

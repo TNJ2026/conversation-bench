@@ -227,11 +227,7 @@ def check(text, rules, earlier):
             passed = True if found else rule.get('on_miss', False)
             detail = (('匹配到' if found else '未匹配到') + '指定写法之一（' +
                       rule.get('accepts', rule['pattern']) + '）；只核对出现，不验证语义归属')
-            # fail_unless: when even this broader pattern is absent, no equivalent wording can exist.
-            if not found and rule.get('fail_unless') and re.search(rule['fail_unless'], normalize(text)) is None:
-                passed = False
-                detail += '；回复中没有任何可能的等价写法'
-            elif passed is None:
+            if passed is None:
                 detail += '；可能存在其他等价写法，需人工核对'
             results.append({'check': rule['label'], 'pass': passed, 'detail': detail})
         elif kind == 'json':

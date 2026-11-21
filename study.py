@@ -11,6 +11,7 @@ from pathlib import Path
 import random
 import sys
 import uuid
+import challenge_verify
 import checks as text_checks
 import review_v3
 
@@ -106,17 +107,72 @@ def digest(value):
 def load(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
 
+def artifact_names(case):
+    return dict.fromkeys(['report.html', 'report.md', 'timeline.csv', 'meeting.txt',
+                          *case.get('fixtures', {}), *case.get('absent', []),
+                          *case.get('snapshot_artifacts', [])])
+
+def automatic_check_labels(case):
+    """Check names that can be emitted on each turn, without running any submitted code."""
+    turns = case['turns']
+    initial = dict.fromkeys(case.get('fixtures', ()), 'fixture')
+    placeholders = [dict(answer='', files=initial, artifacts={}) for _ in turns]
+    repair = challenge_verify.repair_spec(case['id'])
+    structural = {}
+    if case.get('suite') == 'v3-challenge3':
+        results = challenge_verify.verify(dict(case=case, turns=placeholders, initial_files=initial))
+        structural = {row['turn']: {challenge_verify.CHECK_LABELS[key] for key in row['checks']}
+                      | {challenge_verify.CHECK_LABELS['snapshot_complete']} for row in results}
+    encoding = {filename+'编码' for filename in artifact_names(case)}
+    labels = {}
+    for n, turn in enumerate(turns, 1):
+        rows = text_checks.check('', turn.get('checks', []), placeholders[:n-1])
+        rows += fixture_checks(case, n, {}, {}, limits=('标签核对',))
+        rows += artifact_checks(turn, {}, {}, {})
+        names = {row['check'] for row in rows} | structural.get(n, set()) | encoding
+        if repair and n == 1:
+            names.add(repair['check'])
+        if turn.get('read_only'):
+            names.add('本轮未改变文件')
+        if case.get('absent'):
+            names.add('缺失材料文件状态')
+        if turn.get('sections'):
+            names.update(('指定section齐全', '单文件无外部资源'))
+        if n > 1:
+            names.update(name+'保持不变' for name in turn.get('keeps_sections', ()))
+        if turn.get('revises') and not turn.get('revision_optional'):
+            names.add(turn['revises']+'已修改')
+        if 'interrupt_with' in turn and turn.get('interrupt_within') is not None:
+            names.add('干预时点')
+        labels[n] = names
+    return labels
+
 def check_auto_links(case):
-    """Reject auto links that requirement_links would otherwise drop without notice."""
-    texts = {r['text'] for r in (case.get('evaluation') or {}).get('requirements') or []}
-    turns = case.get('turns') or []
-    for criterion, pairs in (case.get('auto') or {}).items():
-        if criterion not in texts:
+    """Reject links to checks that cannot run while the requirement is active."""
+    auto = case.get('auto', {})
+    if not isinstance(auto, dict):
+        raise ValueError(f'{case["id"]} 的自动检查关联须为对象')
+    if not auto:
+        return
+    requirements = {r['text']: r['active_turns']
+                    for r in (case.get('evaluation') or {}).get('requirements') or []}
+    labels = automatic_check_labels(case)
+    for criterion, pairs in auto.items():
+        if criterion not in requirements:
             raise ValueError(f'{case["id"]} 的自动检查关联了不存在的要求：{criterion}')
+        if not isinstance(pairs, list):
+            raise ValueError(f'{case["id"]} 的自动检查关联须为列表：{criterion}')
         for pair in pairs:
             if (not isinstance(pair, list) or len(pair) != 2 or not isinstance(pair[1], str)
-                    or not (pair[0] is None or (type(pair[0]) is int and 1 <= pair[0] <= len(turns)))):
+                    or not (pair[0] is None or (type(pair[0]) is int and pair[0] in labels))):
                 raise ValueError(f'{case["id"]} 的自动检查关联格式错误：{pair!r}')
+            number, name = pair
+            active = requirements[criterion]
+            if number is not None and number not in active:
+                raise ValueError(f'{case["id"]} 的要求在第{number}轮不生效：{criterion}')
+            applicable = active if number is None else [number]
+            if not any(review_v3.same_check(label, name) for n in applicable for label in labels.get(n, ())):
+                raise ValueError(f'{case["id"]} 的要求在适用轮次没有自动检查：{name}')
 
 def load_catalog(suite, root=None):
     root = ROOT if root is None else root
@@ -129,16 +185,17 @@ def load_catalog(suite, root=None):
         raise ValueError('合并题组包含重复的案例 ID')
     if suite == 'v3-combined20':
         revisions = load(root/'cases-v3-combined20-revisions.json')
+        if not isinstance(revisions, dict):
+            raise ValueError('Combined20 题目修订须为对象')
         if set(revisions) - ids:
             raise ValueError('Combined20 题目修订包含未知的案例 ID')
         for case in cases:
-            revision = revisions.get(case['id'])
-            if revision is None:
-                continue
-            number = revision.get('revision') if isinstance(revision, dict) else None
-            if type(number) is not int or 'id' in revision or number <= case['revision']:
-                raise ValueError('Combined20 题目修订须保留 ID 并提高修订号')
-            case.update(revision)
+            if case['id'] in revisions:
+                revision = revisions[case['id']]
+                number = revision.get('revision') if isinstance(revision, dict) else None
+                if type(number) is not int or 'id' in revision or number <= case['revision']:
+                    raise ValueError(f'Combined20 题目修订须保留 ID 并提高修订号：{case["id"]}')
+                case.update(revision)
             check_auto_links(case)
         grouped = [case_id for group in COMBINED20_GOALS.values() for case_id in group]
         if len(COMBINED20_GOALS) != 5 or any(len(group) != 4 for group in COMBINED20_GOALS.values()):
@@ -383,10 +440,7 @@ def submit(args):
     checks=text_checks.check(answer,turn.get('checks',[]),r['turns'])
     workspace=Path(r['workspace'])
     artifacts={}
-    names = dict.fromkeys(['report.html','report.md','timeline.csv','meeting.txt',
-                          *r['case'].get('fixtures', {}), *r['case'].get('absent', []),
-                          *r['case'].get('snapshot_artifacts', [])])
-    for filename in names:
+    for filename in artifact_names(r['case']):
         p=workspace/filename
         if p.is_file() and not p.is_symlink():
             artifacts[filename],encoding=read_artifact(p)

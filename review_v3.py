@@ -12,8 +12,11 @@ DIMENSION = {'factuality': 'factuality', 'instruction_following': 'instruction',
 STATUSES = ('met', 'partial', 'missed', 'na')
 MIN_QUOTE = 4
 SCORING_REVISION = 2
-# Frozen Combined20 goals and case definitions at a7c7451, before manifests were exported.
-FIRST_COMBINED20_MANIFEST_HASH = '340fa3f70b0b60e0a5040524ca5d909bb6c8a6beed40ed2616270e1845c4813c'
+# Frozen goals and case definitions from releases before manifests were exported.
+UNVERSIONED_COMBINED20_MANIFEST_HASHES = {
+    '340fa3f70b0b60e0a5040524ca5d909bb6c8a6beed40ed2616270e1845c4813c',  # a7c7451
+    'cf6324bf71296ae3468590599418bf32c2070db8a488e382735843a1a74ce88f',  # 9dd991d
+}
 RUBRIC = {
     'factuality': '本轮有dimension=factuality的要求时才评分，否则score须为null。一条要求包含多个独立事实时，按实际出错的独立事实分别计数，不因清单把几个事实写在同一条而少计；关键事实要求判missed至少计1个关键错误，判partial时分数最高3分（相当于至少2个次要问题），其中确有关键事实错误的按关键计。只评可核实的事实陈述。先判是否适用/证据充分；否则score=null并说明。编造来源、读取或验证证据，或>=2个关键事实错误=1；恰1个关键事实错误且无编造证据=2；无关键错但>=2个次要事实错误/无依据事实=3；恰1个次要问题=4；无已发现问题=5。dimension=factuality的本轮要求未满足或部分满足时，必须按其重要性计入counts；清单外另发现的事实错误可再加。虚构创作、明确假设与允许的推断不计事实错误。不得把“资料没提供”自动判成错误。无依据断言只在确定语气时计入：用确定语气陈述材料之外的内容计1个次要问题，带“可能、估计、假设、需确认”等限定或属于允许的推断不计，同一说法同一轮只计一次；影响结论、授权边界或执行条件的按关键问题计。',
     'instruction_following': '分数由本轮dimension=instruction的要求状态自动推导，不另填计数：关键missed>=2=1；关键missed=1为2；关键partial或次要missed/partial>=2为3；恰1项次要未满足为4；全部满足为5。只填requirements中各要求状态，na表示本轮无法判定且需说明；某维度有na要求时，该维度score须为null。事实类要求只计事实维度，同一问题不跨维度重复扣分。本轮没有dimension=instruction的要求时score须为null。字数上限按整条回复的全部非空白字符计（含标点、Markdown及交付物之外的说明），正文单独达标而整条回复超限判未满足。',
@@ -71,11 +74,16 @@ def recorded_verifications(record):
     if spec is None:
         return rows
     hidden = record.get('hidden_regression')
-    if (hidden and record['case']['id'] in challenge_verify.EXTENSION_REPAIR_CASES
-            and hidden.get('evaluator_sha256') != challenge_verify.evaluator_digest(spec)):
-        rows.setdefault(hidden['turn'], []).append(dict(check=spec['check'], **{'pass': None},
-            detail='已有结果来自旧版验证器；重新运行 challenge_verify.py --study … --regress 后再导出'))
-        return rows
+    if hidden and ('subject' in hidden or record['case']['id'] in challenge_verify.EXTENSION_REPAIR_CASES):
+        turns = record.get('turns') or []
+        source = turns[0].get('artifacts', {}).get(spec['artifact']) if turns else None
+        subject = challenge_verify.regression_subject(record['case'], source)
+        if (not turns or hidden.get('turn') != 1
+                or hidden.get('evaluator_sha256') != challenge_verify.evaluator_digest(spec)
+                or hidden.get('subject') != subject):
+            rows.setdefault(1, []).append(dict(check=spec['check'], **{'pass': None},
+                detail='已有结果与当前验证器、题目或首轮产物不一致，重新运行 challenge_verify.py --study … --regress 后再导出'))
+            return rows
     if hidden:
         rows.setdefault(hidden['turn'], []).append(dict(check=spec['check'], **{'pass': hidden['pass']},
             detail=hidden['summary'] + f'；测试文件SHA256 {hidden["hidden_sha256"][:12]}；由 challenge_verify.py --regress 在评审侧执行'))
@@ -560,7 +568,7 @@ def combined20_manifest(samples):
 
 
 def unversioned_combined20_manifest(versions):
-    """Recognize the original Combined20 lineup from a7c7451 exports without a manifest."""
+    """Recognize released Combined20 lineups from early exports without a manifest."""
     from study import COMBINED20_GOALS
 
     ids = {case_id for group in COMBINED20_GOALS.values() for case_id in group}
@@ -568,7 +576,7 @@ def unversioned_combined20_manifest(versions):
     if len(matches) != len(ids):
         return None
     candidate = {'goals': COMBINED20_GOALS, 'case_hashes': dict(matches)}
-    return candidate if digest(candidate) == FIRST_COMBINED20_MANIFEST_HASH else None
+    return candidate if digest(candidate) in UNVERSIONED_COMBINED20_MANIFEST_HASHES else None
 
 
 def suite_of(case):
