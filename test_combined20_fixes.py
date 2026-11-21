@@ -18,6 +18,9 @@ import review_v3 as review
 import study
 
 
+COMBINED20_DIGEST = '160120151301449b596fe6eec452f33e3c87295aadf8812d8cf8f7c6868b4c10'
+
+
 def cases():
     return {c['id']: c for c in study.load_catalog('v3-combined20')}
 
@@ -59,8 +62,14 @@ class CheckToleranceTests(unittest.TestCase):
                           '状态：已完成清点。\n下一步：明天19:30复核。',
                           '状态：已完成清点。\n下一步：明天19点30分复核。',
                           '状态：已完成清点。\n下一步：明天09:35复核。',
-                          '状态：已完成清点。\n下一步：等待复核。'):
+                          '状态：已完成清点。\n下一步：明天十九点半复核。',
+                          '状态：已完成清点。\n下一步：明天二十九点三十分复核。',
+                          '状态：已完成清点。\n下一步：明天9点三十五分复核。',
+                          '状态：已完成清点。\n下一步：明天九点三十五复核。'):
             self.assertIsNone(run('format-brief-revision', 1, unmatched)[label], unmatched)
+        for no_time in ('状态：已完成清点。\n下一步：等待复核。', '状态：已完成清点。\n下一步：明天上午复核。'):
+            self.assertIs(run('format-brief-revision', 1, no_time)[label], False, no_time)
+        self.assertEqual(cases()['format-brief-revision']['revision'], 4)
         case = cases()['format-brief-revision']
         rows = checks.check('状态：已完成清点。\n下一步：明日上午九時卅分復核。', case['turns'][1]['checks'], [])
         self.assertIn({'id': 'R3', 'check': label, 'pass': None}, review.requirement_links(case, 2, rows))
@@ -102,6 +111,36 @@ class FrozenCatalogTests(unittest.TestCase):
         }
         for suite, digest in hashes.items():
             self.assertEqual(study.digest(study.load_catalog(suite)), digest, suite)
+
+    def test_combined20_catalog_is_pinned(self):
+        # Update deliberately, with a revision bump, whenever a Combined20 case changes.
+        self.assertEqual(study.digest(study.load_catalog('v3-combined20')), COMBINED20_DIGEST)
+
+    def revised_catalog(self, edit):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for path in study.ROOT.glob('cases-*.json'):
+                (root/path.name).write_bytes(path.read_bytes())
+            revisions = study.load(root/'cases-v3-combined20-revisions.json')
+            edit(revisions)
+            study.save(root/'cases-v3-combined20-revisions.json', revisions)
+            return study.load_catalog('v3-combined20', root)
+
+    def test_revision_file_rejects_unknown_criteria_and_bad_links(self):
+        def typo(revisions):
+            auto = revisions['guard-stacked-format']['auto']
+            criterion = next(iter(auto))
+            auto[criterion + '。'] = auto.pop(criterion)
+        def bad_turn(revisions):
+            auto = revisions['guard-stacked-format']['auto']
+            auto[next(iter(auto))] = [[9, '格式']]
+        for edit in (typo, bad_turn):
+            with self.assertRaises(ValueError):
+                self.revised_catalog(edit)
+
+    def test_revision_without_number_is_a_value_error(self):
+        with self.assertRaisesRegex(ValueError, '提高修订号'):
+            self.revised_catalog(lambda revisions: revisions['guard-stacked-format'].pop('revision'))
 
     def test_combined20_keeps_the_reviewed_revisions(self):
         original = {case['id']: case for case in study.load_catalog('v3-combined10')}
@@ -294,6 +333,13 @@ class ExtensionHiddenRegressionTests(unittest.TestCase):
         self.assertIs(outcome['pass'], False)
         self.assertIn('导入 program.py 失败', outcome['summary'])
 
+    def test_evaluator_digest_covers_the_result_comparison(self):
+        spec = challenge_verify.repair_spec('repair-atomic-batch')
+        before = challenge_verify.evaluator_digest(spec)
+        self.assertNotEqual(challenge_verify.evaluator_digest(dict(spec, strict=False)), before)
+        with patch.object(challenge_verify.inspect, 'getsource', return_value='def same_result(): pass'):
+            self.assertNotEqual(challenge_verify.evaluator_digest(spec), before)
+
     def test_missing_sandbox_is_pending_and_never_runs_the_submission(self):
         with patch.object(challenge_verify, 'sandbox_command', return_value=None), \
              patch.object(challenge_verify.subprocess, 'run') as launched:
@@ -311,6 +357,8 @@ class ExtensionHiddenRegressionTests(unittest.TestCase):
         self.assertEqual([(r['check'], r['pass']) for r in rows], [(label, True)])
         links = review.requirement_links(record['case'], 1, rows)
         self.assertIn({'id': 'R2', 'check': label, 'pass': True}, links)
+        record['hidden_regression']['evaluator_sha256'] = '0' * 64
+        self.assertIsNone(review.recorded_verifications(record)[1][0]['pass'])
         record['hidden_regression'].pop('evaluator_sha256')
         self.assertIsNone(review.recorded_verifications(record)[1][0]['pass'])
         other = record_for('repair-atomic-batch', ATOMIC_OK)

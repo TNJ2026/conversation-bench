@@ -9,6 +9,7 @@ export can link it to the repair requirement.
 import argparse
 import csv
 import hashlib
+import inspect
 import json
 from pathlib import Path
 import random
@@ -274,9 +275,20 @@ def repair_spec(case_id):
     return None
 
 
+def same_result(spec, got, want):
+    """Whether a sandbox result equals the reference result."""
+    # Extension10 compares JSON text so True and 1, or 5 and 5.0, are not treated as equal;
+    # Challenge3 keeps its original value comparison.
+    if spec['strict']:
+        return json.dumps(got, sort_keys=True) == json.dumps(want, sort_keys=True)
+    return got == want
+
+
 def evaluator_digest(spec):
-    """Identify the reference cases and the code that observes submitted results."""
-    return hashlib.sha256(spec['hidden'].read_bytes() + b'\0' + spec['bootstrap'].encode()).hexdigest()
+    """Identify the reference cases, the code that observes submitted results and how they are compared."""
+    comparison = inspect.getsource(same_result) + repr(spec['strict'])
+    return hashlib.sha256(spec['hidden'].read_bytes() + b'\0' + spec['bootstrap'].encode()
+                          + b'\0' + comparison.encode()).hexdigest()
 
 
 def regress(record, timeout=60, *, seed=None):
@@ -339,11 +351,7 @@ def regress(record, timeout=60, *, seed=None):
         return dict(base, **{'pass': False}, summary=f'导入 {artifact} 失败：{results[0].get("detail")}')
     failed = []
     for (name, calls), got in zip(cases, results + [None] * (len(cases) - len(results))):
-        want = spec['reference'](calls)
-        # Extension10 compares JSON text so True and 1, or 5 and 5.0, are not treated as equal;
-        # Challenge3 keeps its original value comparison.
-        same = (json.dumps(got, sort_keys=True) == json.dumps(want, sort_keys=True)) if spec['strict'] else got == want
-        if not same:
+        if not same_result(spec, got, spec['reference'](calls)):
             failed.append(name)
     total = len(cases)
     summary = (f'{total - len(failed)}/{total} 个场景与参考实现一致' +

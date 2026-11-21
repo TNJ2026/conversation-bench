@@ -106,6 +106,18 @@ def digest(value):
 def load(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
 
+def check_auto_links(case):
+    """Reject auto links that requirement_links would otherwise drop without notice."""
+    texts = {r['text'] for r in (case.get('evaluation') or {}).get('requirements') or []}
+    turns = case.get('turns') or []
+    for criterion, pairs in (case.get('auto') or {}).items():
+        if criterion not in texts:
+            raise ValueError(f'{case["id"]} 的自动检查关联了不存在的要求：{criterion}')
+        for pair in pairs:
+            if (not isinstance(pair, list) or len(pair) != 2 or not isinstance(pair[1], str)
+                    or not (pair[0] is None or (type(pair[0]) is int and 1 <= pair[0] <= len(turns)))):
+                raise ValueError(f'{case["id"]} 的自动检查关联格式错误：{pair!r}')
+
 def load_catalog(suite, root=None):
     root = ROOT if root is None else root
     if suite not in COMBINED_SUITES:
@@ -123,9 +135,11 @@ def load_catalog(suite, root=None):
             revision = revisions.get(case['id'])
             if revision is None:
                 continue
-            if 'id' in revision or revision['revision'] <= case['revision']:
+            number = revision.get('revision') if isinstance(revision, dict) else None
+            if type(number) is not int or 'id' in revision or number <= case['revision']:
                 raise ValueError('Combined20 题目修订须保留 ID 并提高修订号')
             case.update(revision)
+            check_auto_links(case)
         grouped = [case_id for group in COMBINED20_GOALS.values() for case_id in group]
         if len(COMBINED20_GOALS) != 5 or any(len(group) != 4 for group in COMBINED20_GOALS.values()):
             raise ValueError('Combined20 必须包含 5 个测试目标，每个目标 4 题')
