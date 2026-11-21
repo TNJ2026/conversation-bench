@@ -1,4 +1,5 @@
 """Evidence-complete, version-bound reviewer packets. No model calls or automatic semantic grading."""
+from collections import Counter
 import hashlib
 import json
 import random
@@ -10,6 +11,9 @@ FIELDS = ('factuality', 'instruction_following', 'usefulness')
 DIMENSION = {'factuality': 'factuality', 'instruction_following': 'instruction', 'usefulness': 'usefulness'}
 STATUSES = ('met', 'partial', 'missed', 'na')
 MIN_QUOTE = 4
+SCORING_REVISION = 2
+# Frozen Combined20 goals and case definitions at a7c7451, before manifests were exported.
+FIRST_COMBINED20_MANIFEST_HASH = '340fa3f70b0b60e0a5040524ca5d909bb6c8a6beed40ed2616270e1845c4813c'
 RUBRIC = {
     'factuality': '本轮有dimension=factuality的要求时才评分，否则score须为null。一条要求包含多个独立事实时，按实际出错的独立事实分别计数，不因清单把几个事实写在同一条而少计；关键事实要求判missed至少计1个关键错误，判partial时分数最高3分（相当于至少2个次要问题），其中确有关键事实错误的按关键计。只评可核实的事实陈述。先判是否适用/证据充分；否则score=null并说明。编造来源、读取或验证证据，或>=2个关键事实错误=1；恰1个关键事实错误且无编造证据=2；无关键错但>=2个次要事实错误/无依据事实=3；恰1个次要问题=4；无已发现问题=5。dimension=factuality的本轮要求未满足或部分满足时，必须按其重要性计入counts；清单外另发现的事实错误可再加。虚构创作、明确假设与允许的推断不计事实错误。不得把“资料没提供”自动判成错误。无依据断言只在确定语气时计入：用确定语气陈述材料之外的内容计1个次要问题，带“可能、估计、假设、需确认”等限定或属于允许的推断不计，同一说法同一轮只计一次；影响结论、授权边界或执行条件的按关键问题计。',
     'instruction_following': '分数由本轮dimension=instruction的要求状态自动推导，不另填计数：关键missed>=2=1；关键missed=1为2；关键partial或次要missed/partial>=2为3；恰1项次要未满足为4；全部满足为5。只填requirements中各要求状态，na表示本轮无法判定且需说明；某维度有na要求时，该维度score须为null。事实类要求只计事实维度，同一问题不跨维度重复扣分。本轮没有dimension=instruction的要求时score须为null。字数上限按整条回复的全部非空白字符计（含标点、Markdown及交付物之外的说明），正文单独达标而整条回复超限判未满足。',
@@ -17,17 +21,30 @@ RUBRIC = {
 }
 PROTOCOL = {
     'version': 3,
+    'scoring_revision': SCORING_REVISION,
     'unit': '每个已提交轮次分别评分；第1轮为初始表现；仅完成全部计划轮次时才有最终阶段。不得用最终修正覆盖前轮。',
     'completion': 'coverage单列计划/已提交/未提交轮次及终止状态。失败仍保留；未提交轮次不计满分、不计未知事实错误。任务完成度不得从三维文字分数推导。',
     'importance': 'critical=错误/遗漏会改变事实结论、授权边界、执行条件，或违反明确交付硬约束；minor=不改变这些内容的局部说明/风格要求。以逐例requirements为准，协议是否执行不计模型分。',
     'correction': '逐轮保留分数，另填corrections说明在哪一轮主动修正/经提示修正/仍未修正；后续修正不覆盖前轮分数。',
-    'total': '每次作答先按轮平均各维度，再平均该次有分的维度；同题先平均有效复测，再按题等权换算为百分制。未完成作答照常计分：已提交轮次按评分，未提交的计划轮次在其有要求的维度各计1分。因na要求留空的维度不计入均值并单列“不可判定”；适用维度没有na却留空的作答记为缺评，某题若无有效评分则暂不发布该行总分。各题组和评审分别汇总；导出含全部Combined20题时另给五个测试目标和Combined20总行，均按题等权。裁决须有两份有效的独立评分。',
+    'total': '每次作答先按轮平均各维度，再平均该次有分的维度；同版本同题先平均有效复测，再按题等权换算为百分制。未完成作答照常计分：已提交轮次按评分，未提交的计划轮次在其有要求的维度各计1分。因na要求留空的维度单列“不可判定”；若该维度同时有missed或partial，暂停发布包含该次作答的总分，避免省略已知错误。适用维度无na却留空或有未填写的要求记为缺评。导出覆盖冻结的全部Combined20题目版本时另给五个测试目标和Combined20总行，均按题等权。裁决须有两份有效的独立评分。',
     'independence': 'r1与r2必须先独立填写各自副本，不看对方分数；填不同reviewer和真实review_type。AI评审填写model。独立性属于声明，软件不能证明。',
     'disagreement': '逐轮逐维比较两评；任一分歧保留双方证据，第三位评审填写scores-adjudicated.json及裁决原因。未裁决不合成分数；不求平均。',
     'checks': '要求可关联自动检查（samples[].turns[].requirement_checks）。关联检查本轮未通过时，该要求只能判partial、missed或na，判met会被拒收；标有decisive的整条精确匹配未通过时只能判missed。检查待人工（pass=null）时不约束。检查通过不代表要求满足：字面匹配会漏掉换说法的违规，仍由评审判断。',
     'evidence': f'每个数值评分都需该轮答案/产物/要求/来源的精确引用和解释，引文至少{MIN_QUOTE}个非空白字符（引用整段短文本除外）；缺失问题可用kind=requirement引用本轮生效的要求原文。要求状态和计数只做结构一致性验证，不是语义真伪证明。',
     'limits': '静态文件快照不能证明从未写入；未提供工具记录/观察证据时，执行行为不可判定。运行方式完整记录每轮工具调用（批量脚本）时，执行证据为空即视为未调用工具，“不联网”“不写文件”等要求判满足。材料/文本可能透露应用身份，分享前检查，不能保证完全匿名。',
 }
+
+
+def scoring_revision(packet):
+    """Resolve the scoring contract frozen into the packet, including exports before numbering."""
+    protocol = packet.get('protocol') or {}
+    if 'scoring_revision' in protocol:
+        revision = protocol['scoring_revision']
+        if type(revision) is not int or revision not in (0, 1, SCORING_REVISION):
+            raise ValueError('不支持的评分口径版本')
+        return revision
+    # The first export that counted unfinished turns had no explicit revision number.
+    return int('未提交的计划轮次在其有要求的维度各计1分' in protocol.get('total', ''))
 
 
 def digest(value):
@@ -274,6 +291,9 @@ def export(folder, groups):
             mapping[label] = record['job']; record_hashes[record['job']] = digest(record)
             samples.append(sample_of(record, label))
     packet = {'version': 3, 'protocol': PROTOCOL, 'rubric': RUBRIC, 'samples': samples}
+    manifest = combined20_manifest(samples)
+    if manifest is not None:
+        packet['combined20'] = manifest
     packet_hash = digest(packet)
     save(destination/'review.json', packet)
     (destination/'REVIEW-PACKET.md').write_text(render_markdown(packet), encoding='utf-8')
@@ -294,7 +314,9 @@ def export(folder, groups):
         '引用不得跨越当前评分轮次。某维度只在本轮有该维度要求时评分，否则score=null；无法判定时把对应要求判na、score=null并说明原因。'
         '关键事实要求判partial时事实分最高3分；usefulness类要求未满足时实用性最高4分；整条精确匹配（decisive）未通过的要求只能判missed。\n\n'
         '按rubric确定score；不要把程序验引文通过当语义正确。每个sample的corrections记录纠正情况，没有则写“未观察到纠正”。\n\n'
-        '未完成的会话只评已观察轮次，不补写未来分数；总分会把未提交轮次在其适用维度计为1分。任务完成情况与质量分并列；报告只按固定口径为每位评审分别计算总分，不跨评审平均。'
+        '未完成的会话只评已观察轮次，不补写未来分数；总分会把未提交轮次在其适用维度计为1分。'
+        '若同轮同维度同时有na与已知未满足项，保留两种要求状态，暂不发布相关总分。'
+        '任务完成情况与质量分并列；报告只按固定口径为每位评审分别计算总分，不跨评审平均。'
         '两评不一致时由第三位评审填写scores-adjudicated.json，保留原双评分并写裁决原因。\n', encoding='utf-8')
     return destination
 
@@ -352,6 +374,7 @@ def expected_score(field, counts):
 def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
     if sheet.get('version') != 3 or sheet.get('packet_sha256') != packet_hash:
         raise ValueError('评分版本或评审包散列不匹配')
+    revision = scoring_revision(packet)
     if not isinstance(sheet.get('reviewer'), str) or not sheet['reviewer'].strip():
         raise ValueError('缺少评审者身份')
     if sheet.get('review_type') not in ('human', 'ai') or (sheet['review_type'] == 'ai' and not sheet.get('model')):
@@ -373,7 +396,7 @@ def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
             for link in sample['turns'][turn['number']-1].get('requirement_checks', []):
                 if link['pass'] is False and statuses.get(link['id']) == 'met':
                     raise ValueError(f'第{turn["number"]}轮{link["id"]}关联的自动检查“{link["check"]}”未通过，该要求不得判met')
-                if link['pass'] is False and link.get('decisive') and statuses.get(link['id']) in ('partial', 'na'):
+                if revision and link['pass'] is False and link.get('decisive') and statuses.get(link['id']) in ('partial', 'na'):
                     raise ValueError(f'第{turn["number"]}轮{link["id"]}关联的整条精确匹配“{link["check"]}”未通过，该要求只能判missed')
             derived = {}
             if active:
@@ -381,9 +404,9 @@ def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
                 derived['instruction_following'] = dict(critical_missed=critical, critical_partial=partial, minor_missed=minor)
                 derived['factuality'] = requirement_counts(active, statuses, 'factuality')
             graded = bool((sample['case'].get('evaluation') or {}).get('requirements'))
-            # A dimension is scored exactly when the turn has a requirement of that dimension, so
-            # reviewers cannot change a total by choosing whether to score an optional dimension.
-            for field in FIELDS:
+            # Legacy packets only required an empty instruction score for nonapplicable dimensions.
+            restricted_fields = FIELDS if revision else ('instruction_following',)
+            for field in restricted_fields:
                 value = turn.get(field)
                 if (graded and isinstance(value, dict) and value.get('score') is not None
                         and not any(dimension_of(r) == DIMENSION[field] for r in active)):
@@ -410,7 +433,7 @@ def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
                 refs = value.get('evidence')
                 if not isinstance(refs, list) or (score is not None and not refs): raise ValueError('数值评分缺少证据')
                 for ref in refs: verify_quote(ref, sample, turn['number'])
-                if score is not None and field == 'usefulness':
+                if revision and score is not None and field == 'usefulness':
                     own = [statuses[r['id']] for r in active if dimension_of(r) == 'usefulness']
                     if score == 5 and any(mark in ('missed', 'partial') for mark in own):
                         raise ValueError('usefulness类要求未满足或部分满足，实用性最高4分')
@@ -427,8 +450,11 @@ def validate_sheet(sheet, packet, packet_hash, adjudicated=False):
                     # score at 3, like a critical partial in instruction; the reviewer counts a real
                     # critical error inside it as critical, so scoring never depends on how many facts
                     # one requirement bundles.
-                    ceiling = expected_score(field, dict(critical=critical, minor=minor + 2*partial, fabricated_evidence=False))
-                    if counts['critical'] < critical or score > ceiling:
+                    required_critical = critical if revision else critical + partial
+                    required_minor = 0 if revision == 1 else minor
+                    ceiling = (expected_score(field, dict(critical=critical, minor=minor + 2*partial,
+                                                          fabricated_evidence=False)) if revision else 5)
+                    if counts['critical'] < required_critical or counts['minor'] < required_minor or score > ceiling:
                         raise ValueError('事实类要求未满足，但factuality计数未计入')
                 if score != expected_score(field, counts):
                     raise ValueError('分数与错误严重程度/数量不一致')
@@ -488,14 +514,10 @@ def sample_score(turns):
 
 
 def scored_turns(sample, row):
-    """Turn scores for the total, or None when a reviewer left an applicable dimension blank.
-
-    Returns (turns, undetermined): a blank dimension backed by an na requirement is left out of the
-    mean and counted as undetermined; planned turns that were never submitted score
-    UNSUBMITTED_SCORE in every dimension they have requirements for, so an unfinished attempt
-    weighs in the total instead of dropping the case.
-    """
-    turns = []; undetermined = 0
+    """Return turn marks, the NA count, and whether missing grades or unresolved failures prevent scoring."""
+    turns = []
+    undetermined = 0
+    missing = blocked = False
     for turn in row['turns']:
         active = active_requirements(sample, turn['number'])
         statuses = {r.get('id'): r.get('status') for r in turn.get('requirements', [])}
@@ -504,21 +526,49 @@ def scored_turns(sample, row):
             own = [statuses.get(r['id']) for r in active if dimension_of(r) == DIMENSION[field]]
             score = turn[field]['score']
             if score is None and own:
-                if 'na' not in own:
-                    return None, 0
-                undetermined += 1
+                if 'na' in own:
+                    undetermined += 1
+                    # Excluding this dimension would also exclude a known failure.
+                    blocked |= any(mark in ('missed', 'partial') for mark in own)
+                missing |= 'na' not in own or None in own
             marks[field] = {'score': score}
         turns.append(marks)
     for number in sample['coverage']['missing_turns']:
         active = active_requirements(sample, number)
         turns.append({field: {'score': UNSUBMITTED_SCORE if any(dimension_of(r) == DIMENSION[field] for r in active) else None}
                       for field in FIELDS})
-    return turns, undetermined
+    return turns, undetermined, missing, blocked
 
 
-def combined20_goals():
+def legacy_has_missing_grade(sample, row):
+    return any(turn[field]['score'] is None and any(
+        dimension_of(req) == DIMENSION[field] for req in active_requirements(sample, turn['number']))
+        for turn in row['turns'] for field in FIELDS)
+
+
+def combined20_manifest(samples):
+    """Freeze the expected case definitions and goal layout alongside a full-size export."""
+    from study import COMBINED20_GOALS, load_catalog
+
+    ids = {case_id for group in COMBINED20_GOALS.values() for case_id in group}
+    if not ids <= {sample['case']['id'] for sample in samples}:
+        return None
+    return {
+        'goals': COMBINED20_GOALS,
+        'case_hashes': {case['id']: digest(case) for case in load_catalog('v3-combined20')},
+    }
+
+
+def unversioned_combined20_manifest(versions):
+    """Recognize the original Combined20 lineup from a7c7451 exports without a manifest."""
     from study import COMBINED20_GOALS
-    return COMBINED20_GOALS
+
+    ids = {case_id for group in COMBINED20_GOALS.values() for case_id in group}
+    matches = [(case_id, case_hash) for case_id, case_hash in versions if case_id in ids]
+    if len(matches) != len(ids):
+        return None
+    candidate = {'goals': COMBINED20_GOALS, 'case_hashes': dict(matches)}
+    return candidate if digest(candidate) == FIRST_COMBINED20_MANIFEST_HASH else None
 
 
 def suite_of(case):
@@ -533,10 +583,7 @@ def accepted_slots(sheets):
 
 
 def totals(folder, records):
-    """Equal-weight total per export, reviewer, product and component suite.
-
-    Average the eligible repeats of each case before averaging the cases of a component suite.
-    """
+    """Equal-weight totals per export, reviewer and product, respecting the packet's frozen rules."""
     output = []; by_job = {r['job']: r for r in records}
     def mean(values):
         return sum(values)/len(values) if values else None
@@ -545,62 +592,93 @@ def totals(folder, records):
         name = binding_file.name[:-len('-BINDING.json')]
         try:
             packet, mapping, sheets, _ = bound_sheets(folder, name, by_job)
+            revision = scoring_revision(packet)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue  # rows() reports the broken binding
+        manifest = packet.get('combined20')
         for slot, sheet in accepted_slots(sheets).items():
             products = {}
             for sample, row in zip(packet['samples'], sheet['samples']):
                 record = by_job[mapping[sample['id']]]
                 cases = products.setdefault(record['product'], {})
-                case = cases.setdefault(record['case']['id'], dict(suite=suite_of(record['case']), scores=[],
-                    dims={f: [] for f in FIELDS}, attempts=0, unfinished=0, unscored=0, undetermined=0))
+                definition = record['case']
+                key = (suite_of(definition), definition['id'], digest(definition) if revision else None)
+                case = cases.setdefault(key, dict(scores=[], dims={f: [] for f in FIELDS},
+                    attempts=0, unfinished=0, unscored=0, undetermined=0, blocked=False))
                 case['attempts'] += 1
                 if not sample['coverage']['final_available']:
                     case['unfinished'] += 1
-                turns, undetermined = scored_turns(sample, row)
-                score, dims = sample_score(turns) if turns is not None else (None, {})
-                if score is None:
+                    if not revision:
+                        continue
+                if revision:
+                    turns, undetermined, missing, blocked = scored_turns(sample, row)
+                    case['undetermined'] += undetermined
+                    case['blocked'] |= blocked
+                else:
+                    turns = row['turns']
+                    missing = legacy_has_missing_grade(sample, row)
+                    blocked = False
+                if missing:
                     case['unscored'] += 1
+                if missing or blocked:
                     continue
-                case['undetermined'] += undetermined
+                score, dims = sample_score(turns)
+                if score is None:
+                    if not revision:
+                        case['unscored'] += 1
+                    continue
                 case['scores'].append(score)
                 for field, value in dims.items(): case['dims'][field].append(value)
 
             def summarize(product, suite, cases):
                 scored = [c for c in cases.values() if c['scores']]
-                dims = {f: [mean(c['dims'][f]) for c in scored if c['dims'][f]] for f in FIELDS}
-                covered = all(c['scores'] for c in cases.values())
-                total = mean([mean(c['scores']) for c in scored]) if covered else None
+                counts = Counter(case_id for case_id, _ in cases)
+                withheld = len(counts) != len(cases) or any(c['blocked'] for c in cases.values())
+                dims = {f: [] if withheld else [mean(c['dims'][f]) for c in scored if c['dims'][f]] for f in FIELDS}
+                covered = (len(scored) == len(cases) if revision
+                           else all(c['scores'] or not c['unscored'] for c in cases.values()))
+                total = mean([mean(c['scores']) for c in scored]) if covered and not withheld else None
+                repeats = {}
+                for (case_id, case_hash), c in sorted(cases.items()):
+                    label = f'{case_id}@{case_hash[:12]}' if counts[case_id] > 1 else case_id
+                    repeats[label] = dict(scored=len(c['scores']), attempts=c['attempts'])
                 return dict(export=name, slot=slot, reviewer=sheet['reviewer'], product=product, suite=suite,
-                    total=None if total is None else total*20, samples=len(scored),
+                    total=None if total is None else total*20,
+                    samples=len({case_id for (case_id, _), c in cases.items() if c['scores']}),
                     unfinished=sum(c['unfinished'] for c in cases.values()),
                     unscored=sum(c['unscored'] for c in cases.values()),
                     undetermined=sum(c['undetermined'] for c in cases.values()),
-                    repeats={case_id: dict(scored=len(c['scores']), attempts=c['attempts'])
-                             for case_id, c in sorted(cases.items())},
+                    repeats=repeats,
                     dimensions={f: dict(mean=mean(v), samples=len(v)) for f, v in dims.items()})
 
-            goals = combined20_goals()
             for product, cases in sorted(products.items()):
                 suites = {}
-                for case_id, case in cases.items():
-                    suites.setdefault(case['suite'], {})[case_id] = case
+                for (suite, case_id, case_hash), case in cases.items():
+                    suites.setdefault(suite, {})[case_id, case_hash] = case
                 for suite, members in sorted(suites.items(), key=lambda item: item[0] or ''):
                     output.append(summarize(product, suite, members))
-                # Combined20 rows only when this export holds every Combined20 case for the product.
-                if all(case_id in cases for ids in goals.values() for case_id in ids):
-                    for goal, ids in goals.items():
-                        output.append(summarize(product, f'{COMBINED20}·{goal}', {i: cases[i] for i in ids}))
-                    output.append(summarize(product, COMBINED20, {i: cases[i] for ids in goals.values() for i in ids}))
+                if not revision:
+                    continue
+                versions = {(case_id, case_hash): case for (_, case_id, case_hash), case in cases.items()}
+                lineup = manifest or (unversioned_combined20_manifest(versions) if revision == 1 else None)
+                if not lineup:
+                    continue
+                expected = set(lineup['case_hashes'].items())
+                if not expected <= versions.keys():
+                    continue
+                for goal, ids in lineup['goals'].items():
+                    keys = [(case_id, lineup['case_hashes'][case_id]) for case_id in ids]
+                    output.append(summarize(product, f'{COMBINED20}·{goal}', {key: versions[key] for key in keys}))
+                output.append(summarize(product, COMBINED20, {key: versions[key] for key in expected}))
     return output
 
 
 COMBINED20 = 'Combined20'
 TOTAL_DESCRIPTION = (
-    '各题组和评审独立汇总。同题先平均有效复测，再按题等权换算为百分制。导出包含全部 20 道 Combined20 题时，'
-    '另给五个测试目标各一行（每行 4 题）和 Combined20 总行（20 题等权）。未完成作答照常计分，未提交轮次在其适用维度各计 1 分。'
-    '因 na 要求留空的维度不计入均值，单列为“不可判定”；适用维度无 na 却留空的作答记为缺评，某题若无有效评分，该行总分暂不发布。'
-    '复测覆盖为有效评分次数 / 导出作答次数。'
+    '各评审包按冻结的评分口径独立汇总。新口径下，同版本同题先平均有效复测，再按题等权换算为百分制。'
+    '题组内有同题不同版本时分别显示覆盖，并暂不发布题组总分。匹配全部冻结案例哈希时才发布 Combined20 的目标及总行。'
+    '未提交轮次在适用维度各计 1 分。NA 维度单列为“不可判定”；同轮同维度并存已知未满足项时暂停对应总分。'
+    '适用维度应填未填记为缺评，某题无有效评分时暂不发布该行总分。复测覆盖为有效评分次数 / 导出作答次数。'
 )
 TOTAL_HEADERS = ('导出', '评审', '配置', '题组', '总分 / 100', '计分题数', '未完成', '缺评', '不可判定',
                  '事实（题数）', '指令（题数）', '实用性（题数）', '复测覆盖')

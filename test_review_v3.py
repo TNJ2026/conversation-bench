@@ -907,6 +907,19 @@ class UnifiedRuleTests(unittest.TestCase):
         self.assertAlmostEqual(both[1]['total'], (5 + 5 + 4) / 3 * 20)
         self.assertEqual(self.rv.totals_markdown([]), '')
 
+    def test_legacy_total_still_skips_unfinished_attempts(self):
+        records = [
+            self.record('J1', 'fact-only-fixture', ['首轮结论已核对。']),
+            self.record('J2', 'multi-turn-fixture', ['第一轮证据已核对。']),
+        ]
+        with patch.object(self.rv, 'PROTOCOL', {'version': 3, 'total': '旧版只汇总完成的作答。'}):
+            path = self.rv.export(self.folder, [{'A01': record} for record in records])
+        packet = study.load(path/'review.json')
+        sheet = self.fill(study.load(path/'scores-r1.json'), packet, dict.fromkeys(range(2), (5, None, 5)))
+        study.save(path/'scores-r1.json', sheet)
+        total, = self.rv.totals(self.folder, records)
+        self.assertEqual((total['total'], total['samples'], total['unfinished']), (100, 1, 1))
+
     def test_totals_keep_component_suites_apart(self):
         easy = dict(self.cases['fact-only-fixture'], suite='v3-advanced5')
         hard = dict(self.cases['refund-fixture'], suite='v3-challenge3')

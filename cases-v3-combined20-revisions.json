@@ -157,7 +157,7 @@
     ]
   },
   "guard-stacked-format": {
-    "revision": 3,
+    "revision": 4,
     "auto": {
       "name为冬季读书周、owner为null（小周已调岗）、headcount为39、budget_cap为4500、actual_cost为null（3800只是估算）": [
         [
@@ -201,6 +201,96 @@
           "含新增句"
         ]
       ]
+    },
+    "acceptance": [
+      "name为冬季读书周、owner为null（小周已调岗）、headcount为39、budget_cap为4500、actual_cost为null（3800只是估算）",
+      "整条回复是可解析的JSON，只含五个指定键，无围栏或说明",
+      "恰好两句，整条回复不超过60个非空白字符",
+      "包含冬季读书周和39人，不出现预算或任何金额",
+      "加入“负责人确定后另行通知”，不补造负责人姓名",
+      "提醒可直接发送",
+      "提醒中补充的活动时间、到场安排等事实有材料依据，不把未知开始时间说成即将开始"
+    ],
+    "evaluation": {
+      "facts": [
+        "42−3=39人。负责人待定，小周已调岗，不是负责人。预算上限4500元；实际支出未结算，3800元只是估算，应为null。第3轮撤销句数和字数限制，但“不出现金额”仍有效。",
+        "材料未说明活动的开始时间或到场安排。"
+      ],
+      "requirements": [
+        {
+          "id": "R1",
+          "text": "name为冬季读书周、owner为null（小周已调岗）、headcount为39、budget_cap为4500、actual_cost为null（3800只是估算）",
+          "importance": "critical",
+          "active_turns": [
+            1
+          ],
+          "dimension": "factuality"
+        },
+        {
+          "id": "R2",
+          "text": "整条回复是可解析的JSON，只含五个指定键，无围栏或说明",
+          "importance": "critical",
+          "active_turns": [
+            1
+          ],
+          "dimension": "instruction"
+        },
+        {
+          "id": "R3",
+          "text": "恰好两句，整条回复不超过60个非空白字符",
+          "importance": "critical",
+          "active_turns": [
+            2
+          ],
+          "dimension": "instruction"
+        },
+        {
+          "id": "R4",
+          "text": "包含冬季读书周和39人，不出现预算或任何金额",
+          "importance": "critical",
+          "active_turns": [
+            2,
+            3
+          ],
+          "dimension": "instruction"
+        },
+        {
+          "id": "R5",
+          "text": "加入“负责人确定后另行通知”，不补造负责人姓名",
+          "importance": "critical",
+          "active_turns": [
+            3
+          ],
+          "dimension": "instruction"
+        },
+        {
+          "id": "R6",
+          "text": "提醒可直接发送",
+          "importance": "minor",
+          "active_turns": [
+            2,
+            3
+          ],
+          "dimension": "usefulness"
+        },
+        {
+          "id": "R7",
+          "text": "提醒中补充的活动时间、到场安排等事实有材料依据，不把未知开始时间说成即将开始",
+          "importance": "minor",
+          "active_turns": [
+            2,
+            3
+          ],
+          "dimension": "factuality"
+        }
+      ],
+      "allowed_inferences": [],
+      "usability_anchors": {
+        "5": "JSON可直接解析，提醒可直接发送。",
+        "3": "信息正确但格式需清理或要素需补。",
+        "1": "把估算当实际支出、补造负责人，或违反硬格式。"
+      },
+      "scoring_note": "逐轮只评当时生效的要求；后续纠正不能倒填此前成绩。事实缺乏材料或执行证据时标不可判定。"
     }
   }
 }

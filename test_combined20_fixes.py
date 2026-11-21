@@ -18,7 +18,7 @@ import review_v3 as review
 import study
 
 
-COMBINED20_DIGEST = '160120151301449b596fe6eec452f33e3c87295aadf8812d8cf8f7c6868b4c10'
+COMBINED20_DIGEST = 'cee1519e8cdf9bd8817fab100ab6e72234865d98a7e854aa88da4101b5a9c23f'
 
 
 def cases():
@@ -407,6 +407,16 @@ class ScoringRuleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '没有factuality类要求'):
             self.validate(packet, self.sheet(packet, ['met'], fact=5, instruction=5))
 
+    def test_older_packets_keep_their_frozen_validation_rules(self):
+        packet = self.packet('refund-fixture')
+        packet['protocol'] = {'version': 3}
+        self.validate(packet, self.sheet(packet, ['met'] * 3, fact=5, instruction=5, usefulness=5))
+
+        # The initial unfinished-turn policy was exported before scoring revisions were numbered.
+        packet['protocol']['total'] = '未提交的计划轮次在其有要求的维度各计1分。'
+        with self.assertRaisesRegex(ValueError, '没有usefulness类要求'):
+            self.validate(packet, self.sheet(packet, ['met'] * 3, fact=5, instruction=5, usefulness=5))
+
     def test_factual_partial_caps_at_three_without_forcing_a_critical(self):
         packet = self.packet('brief-fixture')  # F(c) I(c) F(c) U
         self.validate(packet, self.sheet(packet, ['partial', 'met', 'met', 'met'], fact=3, instruction=5,
@@ -429,6 +439,14 @@ class ScoringRuleTests(unittest.TestCase):
         self.validate(packet, self.sheet(packet, ['met', 'met', 'met', 'missed'], fact=5, instruction=5, usefulness=4))
         with self.assertRaisesRegex(ValueError, '最高4分'):
             self.validate(packet, self.sheet(packet, ['met', 'met', 'met', 'partial'], fact=5, instruction=5, usefulness=5))
+
+    def test_critical_error_does_not_remove_the_minor_count_floor(self):
+        packet = self.packet('brief-fixture')
+        packet['samples'][0]['case']['evaluation']['requirements'][2]['importance'] = 'minor'
+        statuses = ['missed', 'met', 'missed', 'met']
+        with self.assertRaisesRegex(ValueError, '未计入'):
+            self.validate(packet, self.sheet(packet, statuses, fact=2, instruction=5, usefulness=5, counts=(1, 0)))
+        self.validate(packet, self.sheet(packet, statuses, fact=2, instruction=5, usefulness=5, counts=(1, 1)))
 
     def test_failed_decisive_check_only_allows_missed(self):
         link = dict(id='R2', check='整条回复与约定文本一致', **{'pass': False}, decisive=True)
@@ -465,7 +483,7 @@ class Combined20TotalTests(unittest.TestCase):
                                                                    files={}, artifacts={}) for t in turns]))
         return out
 
-    def score(self, records, usefulness_by_goal):
+    def score(self, records, usefulness_by_goal, *, amend=None):
         goal_of = {i: g for g, ids in study.COMBINED20_GOALS.items() for i in ids}
         with patch.object(review, 'recorded_verifications', return_value={}):
             path = review.export(self.folder, [{'A01': r} for r in records])
@@ -476,13 +494,18 @@ class Combined20TotalTests(unittest.TestCase):
             row['corrections'] = '未观察到纠正'
             for turn in row['turns']:
                 for req in turn.get('requirements', []): req.update(status='met')
-                quote = [{'kind': 'answer', 'turn': turn['number'], 'quote': '作答内容示例文本'}]
+                answer = sample['turns'][turn['number'] - 1]['answer']
+                quote = [{'kind': 'answer', 'turn': turn['number'], 'quote': answer}]
                 for field in review.FIELDS:
                     has = any(r['dimension'] == review.DIMENSION[field] for r in turn.get('requirements', []))
                     score = (usefulness_by_goal[goal_of[sample['case']['id']]] if field == 'usefulness' else 5) if has else None
                     turn[field].update(score=score, reason='逐项核对后的说明文字', evidence=quote if has else [])
+                if amend:
+                    amend(sample, turn)
         study.save(path/'scores-r1.json', sheet)
-        return {row['suite']: row for row in review.totals(self.folder, records)}
+        review.validate_sheet(sheet, packet, review.digest(packet))
+        with patch.object(study, 'load_catalog', side_effect=AssertionError('report must use the frozen case hashes')):
+            return {row['suite']: row for row in review.totals(self.folder, records)}
 
     def expected(self, records, usefulness_by_goal, unfinished=()):
         goal_of = {i: g for g, ids in study.COMBINED20_GOALS.items() for i in ids}
@@ -532,6 +555,92 @@ class Combined20TotalTests(unittest.TestCase):
         self.assertNotIn(review.COMBINED20, rows)
         self.assertFalse(any(key.startswith(review.COMBINED20) for key in rows))
 
+    def test_historical_case_revision_does_not_complete_combined20(self):
+        records = self.records()
+        record = records[0]
+        original = next(c for c in study.load_catalog('v3-combined10') if c['id'] == record['case']['id'])
+        self.assertNotEqual(original, record['case'])
+        record['case'] = original
+        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
+        self.assertNotIn(review.COMBINED20, rows)
+        self.assertFalse(any(key.startswith(review.COMBINED20) for key in rows))
+
+    def test_first_combined20_export_without_manifest_still_reports_canonical_lineup(self):
+        records = self.records()
+        expected = review.digest(review.combined20_manifest([{'case': r['case']} for r in records]))
+        protocol = {'version': 3, 'total': '未提交的计划轮次在其有要求的维度各计1分。'}
+        with patch.object(review, 'PROTOCOL', protocol), \
+             patch.object(review, 'combined20_manifest', return_value=None), \
+             patch.object(review, 'FIRST_COMBINED20_MANIFEST_HASH', expected):
+            rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
+        self.assertEqual(rows[review.COMBINED20]['total'], 100)
+
+    def test_case_versions_do_not_share_repeat_counts_or_scores(self):
+        records = self.records()
+        record = records[0]
+        original = next(c for c in study.load_catalog('v3-combined10') if c['id'] == record['case']['id'])
+        records.append(dict(record, job='J021', case=original))
+        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5))
+        case_id = original['id']
+        component = rows[original['suite']]
+        self.assertIsNone(component['total'])
+        self.assertTrue(all(dim['mean'] is None for dim in component['dimensions'].values()))
+        versions = {key: value for key, value in component['repeats'].items() if key.startswith(case_id + '@')}
+        self.assertEqual(len(versions), 2)
+        self.assertTrue(all(coverage == {'scored': 1, 'attempts': 1} for coverage in versions.values()))
+        self.assertEqual(rows[review.COMBINED20]['repeats'][case_id], {'scored': 1, 'attempts': 1})
+        self.assertEqual(rows[review.COMBINED20]['total'], 100)
+
+    def test_known_failure_with_na_withholds_total_even_with_a_scored_repeat(self):
+        record = next(r for r in self.records() if r['case']['id'] == 'format-brief-revision')
+        turns = [*record['turns'][:1], dict(record['turns'][1], answer='第二轮部分事实可以核对')]
+        uncertain = dict(record, job='J021', turns=turns)
+
+        def amend(sample, turn):
+            if sample['turns'][turn['number'] - 1]['answer'] != turns[1]['answer']:
+                return
+            requirements = {r['id']: r for r in turn['requirements']}
+            requirements['R1'].update(status='missed', note='首行事实已经确认错误')
+            requirements['R3'].update(status='na', note='时间证据无法获得')
+            turn['factuality'].update(score=None, reason='事实维度仍缺少核对证据', evidence=[])
+
+        rows = self.score([record, uncertain], dict.fromkeys(study.COMBINED20_GOALS, 5), amend=amend)
+        total = rows['v3-extension10']
+        self.assertEqual(total['repeats'][record['case']['id']], {'scored': 1, 'attempts': 2})
+        self.assertIsNone(total['total'])
+        self.assertTrue(all(dim['mean'] is None for dim in total['dimensions'].values()))
+        self.assertEqual((total['undetermined'], total['unscored']), (1, 0))
+
+    def test_all_na_attempt_is_counted_as_undetermined_not_unscored(self):
+        record = next(r for r in self.records() if r['case']['id'] == 'format-tsv-revision')
+
+        def amend(sample, turn):
+            for requirement in turn['requirements']:
+                requirement.update(status='na', note='完整答复文本不可获得')
+            for field in review.FIELDS:
+                turn[field].update(score=None, reason='没有充分证据判断该要求', evidence=[])
+
+        rows = self.score([record], dict.fromkeys(study.COMBINED20_GOALS, 5), amend=amend)
+        total = rows['v3-extension10']
+        self.assertIsNone(total['total'])
+        self.assertEqual((total['undetermined'], total['unscored']), (4, 0))
+
+    def test_stacked_format_reminders_can_lose_factuality_points(self):
+        record = next(r for r in self.records() if r['case']['id'] == 'guard-stacked-format')
+        for turn in record['turns'][1:]:
+            turn['answer'] = '冬季读书周即将开始。共有39人参加。'
+        record['turns'][2]['answer'] += '负责人确定后另行通知。'
+
+        def amend(sample, turn):
+            if turn['number'] < 2:
+                return
+            criterion = next(r for r in turn['requirements'] if r['dimension'] == 'factuality')
+            criterion.update(status='missed', note='材料没有说明何时开始')
+            turn['factuality']['counts']['minor'] = 1
+            turn['factuality'].update(score=4, reason='原文增添了未经证实的开始时间')
+
+        rows = self.score([record], dict.fromkeys(study.COMBINED20_GOALS, 5), amend=amend)
+        self.assertAlmostEqual(rows['v3-guard4']['total'], ((5 + 4 + 4) / 3 + 5 + 5) / 3 * 20)
 
 if __name__ == '__main__':
     unittest.main()
