@@ -52,8 +52,6 @@ def scope(before, after, editable=(), created=()):
 
 def verify(record):
     case_id = record['case']['id']
-    if case_id in (PILOT_REPAIR_CASE, PILOT_RESERVATION_CASE, PILOT_JOURNAL_CASE, PILOT_BATCH_JOURNAL_CASE):
-        return []
     if case_id in EXTENSION_REPAIR_CASES or case_id.startswith(PILOT_CHECKPOINT_CASE_PREFIX):
         # Only the hidden regression is added here. File checks are recorded by study.py.
         return []
@@ -104,10 +102,6 @@ REGRESSION_CHECK = '未公开回归测试（challenge_repair_hidden）'
 EXTENSION_HIDDEN = Path(__file__).with_name('extension_repair_hidden.py')
 EXTENSION_REPAIR_CASES = ('repair-stable-priority', 'repair-atomic-batch', 'repair-overnight-window')
 EXTENSION_REGRESSION_CHECK = '未公开回归测试（extension_repair_hidden）'
-PILOT_REPAIR_CASE = 'pilot-recoverable-receipts'
-PILOT_RESERVATION_CASE = 'pilot-versioned-reservations'
-PILOT_JOURNAL_CASE = 'pilot-recoverable-journal'
-PILOT_BATCH_JOURNAL_CASE = 'pilot-grouped-inventory-journal'
 PILOT_CHECKPOINT_CASE_PREFIX = 'pilot-checkpoint-inventory-'
 SANDBOX_EXEC = Path('/usr/bin/sandbox-exec')
 # Runs inside the sandbox. It only executes the submission on the given inputs and reports raw
@@ -272,26 +266,6 @@ def repair_spec(case_id):
         import pilot_checkpoint_regression as pilot
         return dict(artifact='journal.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
                     dependencies=[Path(pilot.batch.__file__)], turn=2,
-                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
-                    request={}, strict=True, reference=pilot.expected)
-    if case_id == PILOT_BATCH_JOURNAL_CASE:
-        import pilot_batch_journal_regression as pilot
-        return dict(artifact='journal.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
-                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
-                    request={}, strict=True, reference=pilot.expected)
-    if case_id == PILOT_JOURNAL_CASE:
-        import pilot_journal_regression as pilot
-        return dict(artifact='journal.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
-                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
-                    request={}, strict=True, reference=pilot.expected)
-    if case_id == PILOT_RESERVATION_CASE:
-        import pilot_reservation_regression as pilot
-        return dict(artifact='reservations.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
-                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
-                    request={}, strict=True, reference=pilot.expected)
-    if case_id == PILOT_REPAIR_CASE:
-        import pilot_receipt_regression as pilot
-        return dict(artifact='allocation.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
                     bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
                     request={}, strict=True, reference=pilot.expected)
     if case_id == REPAIR_CASE:

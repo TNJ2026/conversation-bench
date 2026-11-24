@@ -14,8 +14,6 @@ import uuid
 import adaptive_import
 import challenge_verify
 import checks as text_checks
-import pilot_migration
-import pilot_weighted_migration
 import pilot_v6_migration
 import pilot_v6_operations
 import review_v3
@@ -142,10 +140,6 @@ def artifact_names(case):
 def case_prompt(case, number, earlier):
     if adaptive_import.handles(case) and number == 2:
         return adaptive_import.next_prompt(case, earlier[0]['artifacts'].get('delta.csv'))[0]
-    if case['id'] == pilot_migration.CASE_ID and number == 2:
-        return pilot_migration.next_prompt(case, earlier)
-    if case['id'] == pilot_weighted_migration.CASE_ID and number > 1:
-        return pilot_weighted_migration.next_prompt(case, number, earlier)
     template = case['turns'][number-1]['prompt']
     if '{{V6_RECEIPT}}' in template and case.get('pilot_v6'):
         if case['pilot_v6']['kind'] == 'migration':
@@ -156,10 +150,6 @@ def case_prompt(case, number, earlier):
 def case_specific_checks(case, number, artifacts, earlier, limits=()):
     if adaptive_import.handles(case):
         return adaptive_import.evaluate(case, number, artifacts, earlier, limits)
-    if case['id'] == pilot_migration.CASE_ID:
-        return pilot_migration.evaluate(number, artifacts, earlier, limits)
-    if case['id'] == pilot_weighted_migration.CASE_ID:
-        return pilot_weighted_migration.evaluate(number, artifacts, earlier, limits)
     kind = case.get('pilot_v6',{}).get('kind')
     if kind == 'migration':
         return pilot_v6_migration.evaluate(case, number, artifacts, earlier, limits)
@@ -187,10 +177,6 @@ def automatic_check_labels(case):
         names = {row['check'] for row in rows} | structural.get(n, set()) | encoding
         if adaptive_import.handles(case):
             names.update(adaptive_import.labels(n))
-        if case['id'] == pilot_migration.CASE_ID:
-            names.add(pilot_migration.CHECK)
-        if case['id'] == pilot_weighted_migration.CASE_ID:
-            names.add(pilot_weighted_migration.CHECK)
         names.update(pilot_v6_operations.labels(case, n))
         if case.get('pilot_v6',{}).get('kind') == 'migration':
             names.add(pilot_v6_migration.CHECK)
