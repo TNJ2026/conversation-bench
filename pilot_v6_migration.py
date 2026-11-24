@@ -156,5 +156,5 @@ def evaluate(case, number, artifacts, earlier, limits=()):
             # A failed earlier attempt can make a goal unreachable. The explicit
             # blocked sentinel records that outcome without inventing a move.
             expected = ['BLOCKED']
-    return [dict(check=CHECK,detail='校验真实起点、逐行可用约束、分支策略及标准排序。',
+    return [dict(check=CHECK,detail='校验真实起点、逐行可用约束、分支策略及标准排序。',decisive=True,
                  **{'pass':None if limits else submitted==expected})]

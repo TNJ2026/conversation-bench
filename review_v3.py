@@ -139,7 +139,7 @@ def requirement_links(case, number, checks):
             for check in checks:
                 if same_check(check['check'], name):
                     row = dict(id=by_text[criterion], check=check['check'], **{'pass': check['pass']})
-                    if check['check'] in decisive: row['decisive'] = True
+                    if check['check'] in decisive or check.get('decisive') is True: row['decisive'] = True
                     rows.append(row)
     return rows
 
@@ -578,9 +578,9 @@ def scored_turns(sample, row, revision):
 
 def combined20_manifest(plan, groups):
     """Freeze the planned case versions. Direct exports can use unambiguous record snapshots."""
-    from study import COMBINED20_GOALS
+    from study import COMBINED20_GOALS, COMBINED20_REVISION_PARENTS
 
-    if plan is not None and plan.get('suite') != 'v3-combined20':
+    if plan is not None and plan.get('suite') not in ('v3-combined20', *COMBINED20_REVISION_PARENTS):
         return None
     hashes = {case_id: set() for ids in COMBINED20_GOALS.values() for case_id in ids}
     jobs = plan['jobs'] if plan is not None else (record for group in groups for record in group.values())
@@ -615,9 +615,8 @@ def accepted_slots(sheets):
 
 def totals(folder, records):
     """Equal-weight totals per export, reviewer and product, respecting the packet's frozen rules."""
-    from study import COMBINED20_GOALS
+    from study import COMBINED20_PILOT_V6_SUITE as PILOT_V6_SUITE, PILOT_V6_GOALS
 
-    combined20_ids = {case_id for ids in COMBINED20_GOALS.values() for case_id in ids}
     output = []; by_job = {r['job']: r for r in records}
     def mean(values):
         return sum(values)/len(values) if values else None
@@ -655,6 +654,7 @@ def totals(folder, records):
                     if revision == 1:
                         case['unscored'] += 1
                     continue
+                # Revision 1 reports NA dimensions only for attempts with a numeric score.
                 if revision == 1:
                     case['undetermined'] += undetermined
                 case['scores'].append(score)
@@ -686,24 +686,58 @@ def totals(folder, records):
                     repeats=repeats,
                     dimensions={f: dict(mean=mean(v), samples=len(v)) for f, v in dims.items()})
 
+            def pilot_v6_rows(product, suite, members):
+                """Direction rows plus a suite row whose total weights the five directions equally."""
+                goal_rows = [summarize(product, f'{suite}·{goal}',
+                                       {key: c for key, c in members.items() if key[0] in ids})
+                             for goal, ids in PILOT_V6_GOALS.items()]
+                overall = summarize(product, suite, members)
+                reasons = [overall['withheld_reason']] if overall['withheld_reason'] else []
+                present = {case_id for case_id, _ in members}
+                expected = {case_id for ids in PILOT_V6_GOALS.values() for case_id in ids}
+                if present != expected:
+                    reasons.append('题目与五个方向的固定题单不一致')
+                totals_ = [row['total'] for row in goal_rows]
+                if not reasons and None not in totals_:
+                    overall['total'] = mean(totals_)
+                    for field in FIELDS:
+                        values = [row['dimensions'][field]['mean'] for row in goal_rows]
+                        values = [v for v in values if v is not None]
+                        overall['dimensions'][field]['mean'] = mean(values)
+                else:
+                    overall['total'] = None
+                    if None in totals_ and not reasons:
+                        reasons.append('有方向无有效总分')
+                overall['withheld_reason'] = ' / '.join(reasons)
+                return [*goal_rows, overall]
+
             for product, cases in sorted(products.items()):
                 suites = {}
                 for (suite, case_id, case_hash), case in cases.items():
                     suites.setdefault(suite, {})[case_id, case_hash] = case
                 for suite, members in sorted(suites.items(), key=lambda item: item[0] or ''):
-                    output.append(summarize(product, suite, members))
+                    if suite == PILOT_V6_SUITE:
+                        output.extend(pilot_v6_rows(product, suite, members))
+                    else:
+                        output.append(summarize(product, suite, members))
                 versions = {(case_id, case_hash): case for (_, case_id, case_hash), case in cases.items()}
                 lineups = [manifest] if manifest else (unversioned_combined20_manifests(versions) if revision == 1 else [])
-                lineup = lineups[0] if len(lineups) == 1 else None
-                expected = set(lineup['case_hashes'].items()) if lineup else set()
-                if not expected or not expected <= versions.keys():
-                    relevant = {key: case for key, case in versions.items() if key[0] in combined20_ids}
-                    if combined20_ids <= {case_id for case_id, _ in relevant}:
-                        reason = '同时匹配多个历史题目组合' if lineups and not lineup else '题目版本与冻结组合不匹配'
+                if not lineups:
+                    continue
+                lineup = lineups[0]
+                case_hashes = lineup['case_hashes']
+                if not case_hashes:
+                    continue
+                expected = case_hashes.items()
+                ambiguous = len(lineups) > 1
+                if ambiguous or not expected <= versions.keys():
+                    if case_hashes.keys() <= {case_id for case_id, _ in versions}:
+                        relevant = {key: case for key, case in versions.items() if key[0] in case_hashes}
+                        reason = '同时匹配多个历史题目组合' if ambiguous else '题目版本与冻结组合不匹配'
                         output.append(summarize(product, COMBINED20, relevant, reason))
                     continue
                 for goal, ids in lineup['goals'].items():
-                    keys = [(case_id, lineup['case_hashes'][case_id]) for case_id in ids]
+                    keys = [(case_id, case_hashes[case_id]) for case_id in ids]
                     output.append(summarize(product, f'{COMBINED20}·{goal}', {key: versions[key] for key in keys}))
                 output.append(summarize(product, COMBINED20, {key: versions[key] for key in expected}))
     return output
@@ -713,6 +747,7 @@ COMBINED20 = 'Combined20'
 TOTAL_DESCRIPTION = (
     '各评审包按对应的评分口径独立汇总。新口径下，同版本同题先平均有效复测，再按题等权换算为百分制。'
     '题组内有同题不同版本时分别显示覆盖，并暂不发布题组总分。匹配全部冻结案例哈希时才计算 Combined20 的目标分和总分。'
+    'Pilot5 V6 先在五个方向内按题平均，再对方向等权平均；题目须与固定题单一致。'
     '修订版 1 起，未提交轮次在适用维度各计 1 分。修订版 2 起，同轮同维度并存不可判定与已知未满足项时暂停对应总分。'
     '适用维度应填未填记为缺评，某题无有效评分时暂不发布该行总分。复测覆盖为有效评分次数 / 导出作答次数。'
 )

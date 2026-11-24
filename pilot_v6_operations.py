@@ -76,7 +76,8 @@ def evidence_state(case, earlier):
 
 
 def check(label, ok, limits, detail):
-    return [dict(check=label,detail=detail,**{'pass': None if limits else ok})]
+    # The whole deliverable must match; a failed check leaves nothing partly right.
+    return [dict(check=label,detail=detail,decisive=True,**{'pass': None if limits else ok})]
 
 
 RELEASE_HEADER = ['job','action']

@@ -241,7 +241,7 @@ def turn_checks(case, spec, answer, earlier, artifacts, files, initial, limits):
             before,after=checks.section(original,name),checks.section(page,name)
             add(name+'保持不变',bool(before and before==after),'与首轮section原始HTML比较')
     previous = earlier[-1]['files'] if earlier else initial
-    result.extend(study.artifact_checks(spec,files,previous,artifacts,limits))
+    result.extend(study.artifact_checks(spec,files,previous,artifacts,limits,decisive=study.decisive_tables(case)))
     result.extend(study.case_specific_checks(case,len(earlier)+1,artifacts,earlier,limits))
     for row in result:
         if 'pass_' in row: row['pass']=row.pop('pass_')

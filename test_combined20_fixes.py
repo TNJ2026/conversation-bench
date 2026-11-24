@@ -626,8 +626,22 @@ class Combined20TotalTests(unittest.TestCase):
         planned = self.records()
         records = [r for r in planned if r['case']['id'] != 'format-brief-revision']
         rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5), plan=self.plan(planned))
-        self.assertNotIn(review.COMBINED20, rows)
+        packet_path, = self.folder.glob('blind-*/review.json')
+        packet = study.load(packet_path)
+        self.assertEqual(packet['combined20']['case_hashes'], {r['case']['id']: r['case_hash'] for r in planned})
+        self.assertNotIn('format-brief-revision', {sample['case']['id'] for sample in packet['samples']})
         self.assertFalse(any(key.startswith(review.COMBINED20) for key in rows))
+
+    def test_non_combined20_plan_with_all_twenty_ids_has_only_component_totals(self):
+        records = self.records()
+        plan = dict(self.plan(records), suite='v3-combined11')
+        rows = self.score(records, dict.fromkeys(study.COMBINED20_GOALS, 5), plan=plan)
+        packet_path, = self.folder.glob('blind-*/review.json')
+        packet = study.load(packet_path)
+        self.assertEqual(review.scoring_revision(packet), 2)
+        self.assertNotIn('combined20', packet)
+        self.assertEqual(set(rows), {r['case']['suite'] for r in records})
+        self.assertTrue(all(row['total'] == 100 for row in rows.values()))
 
     def test_historical_case_revision_does_not_complete_combined20(self):
         records = self.records()

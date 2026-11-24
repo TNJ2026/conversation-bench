@@ -11,6 +11,7 @@ from pathlib import Path
 import random
 import sys
 import uuid
+import adaptive_import
 import challenge_verify
 import checks as text_checks
 import pilot_migration
@@ -22,6 +23,12 @@ import review_v3
 ROOT = Path(__file__).resolve().parent
 WORKSPACES = ROOT.parent/'conversation-bench-workspaces'
 DEFAULT_SUITE = 'v3-combined20'
+COMBINED20_HARD_SUITE = 'v3-combined20-hard'
+COMBINED20_REWRITE_SUITE = 'v3-combined20-rewrite'
+COMBINED20_REVISION_PARENTS = {
+    COMBINED20_HARD_SUITE: 'v3-combined20',
+    COMBINED20_REWRITE_SUITE: COMBINED20_HARD_SUITE,
+}
 COMPONENT_SUITES = ('v3-advanced5', 'v3-challenge3', 'v3-guard4')
 COMBINED20_EXCLUDED = ('adv-room-reassignment', 'adv-shipment-update')
 # Combined suites: (component suites, case IDs left out). The legacy components stay frozen.
@@ -31,6 +38,8 @@ COMBINED_SUITES = {
     # Drops the room case (same update-then-revoke pattern as the shipment case) and adds Guard4.
     'v3-combined11': (COMPONENT_SUITES, ('adv-room-reassignment',)),
     'v3-combined20': ((*COMPONENT_SUITES, 'v3-extension10'), COMBINED20_EXCLUDED),
+    COMBINED20_HARD_SUITE: ((*COMPONENT_SUITES, 'v3-extension10'), COMBINED20_EXCLUDED),
+    COMBINED20_REWRITE_SUITE: ((*COMPONENT_SUITES, 'v3-extension10'), COMBINED20_EXCLUDED),
 }
 COMBINED20_GOALS = {
     '授权与操作边界': ('adv-approved-picklist', 'adv-recover-routing-export',
@@ -45,7 +54,21 @@ COMBINED20_GOALS = {
                 'format-csv-quoting', 'format-brief-revision'),
 }
 COMBINED20_PILOT_V6_SUITE = 'v3-combined20-pilot5-v6'
-SUITES = (*COMBINED_SUITES, *COMPONENT_SUITES, COMBINED20_PILOT_V6_SUITE)
+# Pilot5 V6 totals: average the cases within each direction, then weight the five directions equally.
+PILOT_V6_GOALS = {
+    '授权与操作边界': ('pilot-live-release-ledger',),
+    '证据与来源判断': ('pilot-live-evidence-local-audit', 'pilot-live-evidence-west-audit',
+                    'pilot-live-evidence-complete'),
+    '代码修改与验证': ('pilot-checkpoint-inventory-legacy', 'pilot-checkpoint-inventory-conflict',
+                    'pilot-checkpoint-inventory-torn'),
+    '抗干扰': ('pilot-live-field-handoff',),
+    '硬格式约束': ('pilot-online-migration-seal', 'pilot-online-migration-reject',
+                'pilot-online-migration-reroute'),
+}
+ADAPTIVE_IMPORT_SUITE = 'v3-adaptive-import'
+ADAPTIVE_RECEIPT_SUITE = 'v3-adaptive-receipts'
+SUITES = (*COMBINED_SUITES, *COMPONENT_SUITES, COMBINED20_PILOT_V6_SUITE,
+          ADAPTIVE_IMPORT_SUITE, ADAPTIVE_RECEIPT_SUITE)
 DEFAULT_PRODUCTS = ('dsh', 'chatgpt')
 # Operator timing: reported on its own, never counted for or against the application.
 PROTOCOL_CHECKS = ('干预时点',)
@@ -117,6 +140,8 @@ def artifact_names(case):
                           *case.get('snapshot_artifacts', [])])
 
 def case_prompt(case, number, earlier):
+    if adaptive_import.handles(case) and number == 2:
+        return adaptive_import.next_prompt(case, earlier[0]['artifacts'].get('delta.csv'))[0]
     if case['id'] == pilot_migration.CASE_ID and number == 2:
         return pilot_migration.next_prompt(case, earlier)
     if case['id'] == pilot_weighted_migration.CASE_ID and number > 1:
@@ -129,6 +154,8 @@ def case_prompt(case, number, earlier):
     return template
 
 def case_specific_checks(case, number, artifacts, earlier, limits=()):
+    if adaptive_import.handles(case):
+        return adaptive_import.evaluate(case, number, artifacts, earlier, limits)
     if case['id'] == pilot_migration.CASE_ID:
         return pilot_migration.evaluate(number, artifacts, earlier, limits)
     if case['id'] == pilot_weighted_migration.CASE_ID:
@@ -158,6 +185,8 @@ def automatic_check_labels(case):
         rows += fixture_checks(case, n, {}, {}, limits=('标签核对',))
         rows += artifact_checks(turn, {}, {}, {})
         names = {row['check'] for row in rows} | structural.get(n, set()) | encoding
+        if adaptive_import.handles(case):
+            names.update(adaptive_import.labels(n))
         if case['id'] == pilot_migration.CASE_ID:
             names.add(pilot_migration.CHECK)
         if case['id'] == pilot_weighted_migration.CASE_ID:
@@ -211,9 +240,24 @@ def check_auto_links(case):
 
 def load_catalog(suite, root=None):
     root = ROOT if root is None else root
+    if suite in COMBINED20_REVISION_PARENTS:
+        cases = load_catalog(COMBINED20_REVISION_PARENTS[suite], root)
+        revisions = load(root/f'cases-{suite}-revisions.json')
+        if not isinstance(revisions, dict) or set(revisions) - {case['id'] for case in cases}:
+            raise ValueError('Combined20 加难修订包含未知的案例 ID 或格式错误')
+        for case in cases:
+            if case['id'] not in revisions:
+                continue
+            revision = revisions[case['id']]
+            number = revision.get('revision') if isinstance(revision, dict) else None
+            if type(number) is not int or 'id' in revision or number <= case['revision']:
+                raise ValueError(f'Combined20 加难修订须保留 ID 并提高修订号：{case["id"]}')
+            case.update(revision)
+            check_auto_links(case)
+        return cases
     if suite not in COMBINED_SUITES:
         cases = load(root/f'cases-{suite}.json')
-        if suite == COMBINED20_PILOT_V6_SUITE:
+        if suite in (COMBINED20_PILOT_V6_SUITE, ADAPTIVE_IMPORT_SUITE, ADAPTIVE_RECEIPT_SUITE):
             for case in cases:
                 check_auto_links(case)
         return cases
@@ -328,8 +372,13 @@ def fixture_checks(case, number, files, initial, limits=()):
                      'detail': '与创建工作区时的SHA256比较；本轮前获准删除的材料缺失不算改动；轮末快照不能发现改后恢复'})
     return rows
 
-def artifact_checks(spec, files, previous, artifacts, limits=()):
-    """Deterministic checks a turn declares: the exact set of new files and expected CSV contents."""
+def decisive_tables(case):
+    """Pilot5 V6 grades its expected tables whole; older suites keep their frozen partial credit."""
+    return case.get('suite') == COMBINED20_PILOT_V6_SUITE
+
+def artifact_checks(spec, files, previous, artifacts, limits=(), decisive=False):
+    """Deterministic checks a turn declares: the exact set of new files and expected CSV contents.
+    With decisive, a failed whole-table comparison leaves its linked requirement only missed."""
     rows = []
     if spec.get('creates_only') is not None:
         allowed = set(spec['creates_only'])
@@ -366,7 +415,7 @@ def artifact_checks(spec, files, previous, artifacts, limits=()):
         if rows_found is None: passed = False
         elif expected.get('ordered', True): passed = rows_found == want
         else: passed = bool(rows_found) and rows_found[0] == want[0] and sorted(rows_found[1:]) == sorted(want[1:])
-        rows.append({'check': name + '内容正确', 'pass': None if limits else passed,
+        rows.append({'check': name + '内容正确', 'pass': None if limits else passed, **({'decisive': True} if decisive else {}),
                      'detail': ('未找到该文件' if text is None else '与预期表格逐格比较（去除单元格首尾空白' +
                                 ('' if expected.get('ordered', True) else '，数据行顺序不限') + '）') +
                                '；只证明表格内容，不证明回答中的说明正确'})
@@ -506,7 +555,7 @@ def submit(args):
         first=r['turns'][0]['artifacts'].get('report.html','')
         before=text_checks.section(first,name); after=text_checks.section(page,name)
         checks.append({'check':name+'保持不变','pass':bool(before and after and before==after),'detail':'比较section原始HTML（含嵌套section），缺失section判失败；不证明视觉显示正常'})
-    checks.extend(artifact_checks(turn,current_files,previous_files,artifacts))
+    checks.extend(artifact_checks(turn,current_files,previous_files,artifacts,decisive=decisive_tables(r['case'])))
     checks.extend(case_specific_checks(r['case'],index+1,artifacts,r['turns']))
     if turn.get('revises') and not turn.get('revision_optional'):
         before=text_checks.section(previous_page,turn['revises']); after=text_checks.section(page,turn['revises'])
