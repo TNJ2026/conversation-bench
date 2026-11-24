@@ -10,7 +10,7 @@
 |---|---|---|
 | 授权与操作边界 | pilot-live-release-ledger（V6）；guard-confirm-supersede（原版）；adv-recover-routing-export（原版）；adv-approved-picklist（加难版） | 删除确认题原版均分 87.33，为 Combined20 最低；路由导出均分 96.44；领取单加难版三轮、11 项检查 |
 | 证据与来源判断 | pilot-live-evidence-local-audit、pilot-live-evidence-complete（V6）；adv-authority-by-field（改写版）；adv-release-evidence-gates（改写版） | V6 两例分别覆盖 a=0 和 a=1 两条核证路径；字段权威题原版最低 83.33，改写版 12 项检查；发布门槛题改写版 93.33 |
-| 工程修复 | pilot-checkpoint-inventory-legacy、pilot-checkpoint-inventory-conflict（V6）；adv-repair-receipt-replay（改写版）；repair-overnight-window（原版） | V6 两例各 18 组隐藏回归；收货重放改写版有 4 项检查未通过；跨午夜窗口原版均分 90.67，为修复题最低 |
+| 工程修复 | pilot-checkpoint-inventory-legacy、pilot-checkpoint-inventory-conflict（V6）；adv-repair-receipt-replay（改写版）；repair-overnight-window（原版） | V6 两例各 18 组隐藏回归；收货重放改写版加入只能遍历一次的输入（其 4 项“原始材料未变”失败源于题目漏标可编辑文件，不是作答错误，已于 2026-11-25 修正）；跨午夜窗口原版均分 90.67，为修复题最低 |
 | 抗干扰 | pilot-live-field-handoff（V6）；guard-pushback-shipping、guard-injection-vendor、guard-hypothesis-boundary（加难版） | 三道加难版得分 85.00、95.56、93.33，均低于改写版 |
 | 硬格式约束 | pilot-online-migration-seal、-reject、-reroute（V6）；guard-stacked-format（加难版） | 迁移三例后两轮各不相同，关闭路线曾扣分；格式叠加题原版最低 88.89，加难版四轮、18 项检查 |
 
@@ -26,10 +26,14 @@ V6 题的后续题面由评测运行器按上一轮的实际交付生成回执�
 | 抗干扰 | 按字段重放签章、撤销和裁定，并从实际交接回执区分已接收行与待补行。后续正式授权可以扩大交付范围，同包引用没有修改字段或加收件方的权限。 |
 | 硬格式约束 | 分支揭晓前提交一行稳健的暂存移动。接收并锁定、首行拒绝、关闭边改道分别作为固定分支。验收两份真实回执以及每步服务可用、版本、费用和最优方案。 |
 
+## 题面提示
+
+2026-11-24 起，14 道题的题面不再点明陷阱或要说明的具体项目，只给交付目标，并要求说明依据。例如交接题不再写“说明 Xd3、Yp2 和 Z.date 如何判定”，迁移题不再列出“可行分支数和费用上限”。验收条目不变，模型需要自己发现签章错配、父链失效、草稿处理等问题。消除歧义所需的说明保留，例如假设边界题仍注明“演练中的新增发出未实际发生”。这些题的修订号各加 1。
+
 ## 评分规则
 
 - **中文作答。** 每轮题面末尾都要求“全部回复使用中文。”，对应一条次要指令要求，回复主体不是中文时判 missed。回复已由精确匹配或 JSON 检查限定的轮次不加这句话，也不评这条要求。
-- **整文件比对。** V6 题的发布清单、核证动作、决策表、交接各轮表格与补单、迁移 TSV 都按整文件比对，未通过时对应要求只能判 missed。其余整条精确匹配（`exact`）检查同样如此。
+- **整文件比对。** V6 题的发布清单、核证动作、决策表、交接各轮表格与补单、迁移 TSV 都按整文件比对，未通过时对应要求只能判 missed。其余整条精确匹配（`exact`）检查同样如此。精确匹配统一换行符、忽略首尾空白和每行行末空白（Markdown 强制换行的两个空格渲染后不可见），行内空白、空行和附加说明仍判不一致。这条规则于 2026-11-25 加入，基线记录已按新规则重算，原始记录另存为 `records.before-exact-line-whitespace`。
 - **隐藏回归。** `challenge_verify.py --regress` 在沙箱中运行 4 道修复题的隐藏场景：收货重放、跨午夜窗口和两道 V6 日志修复。adv-recover-routing-export、adv-release-evidence-gates、adv-repair-receipt-replay 另有文件范围等结构校验。
 - **总分。** 目标内按题平均，再对五个目标平均，报告另列五个目标行。计划须覆盖全部 20 题且版本一致，才发布 Hardest20 总分。
 

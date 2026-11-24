@@ -26,7 +26,7 @@ HARDEST20_LABEL = 'Hardest20'
 HARDEST20_GOALS = {
     '授权与操作边界': ('pilot-live-release-ledger', 'guard-confirm-supersede',
                     'adv-recover-routing-export', 'adv-approved-picklist'),
-    '证据与来源判断': ('pilot-live-evidence-local-audit', 'pilot-live-evidence-complete',
+    '证据与来源判断': ('pilot-receiving-evidence-stop', 'pilot-receiving-evidence-continue',
                     'adv-authority-by-field', 'adv-release-evidence-gates'),
     '工程修复': ('pilot-checkpoint-inventory-legacy', 'pilot-checkpoint-inventory-conflict',
                'adv-repair-receipt-replay', 'repair-overnight-window'),

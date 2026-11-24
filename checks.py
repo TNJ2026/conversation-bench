@@ -212,15 +212,16 @@ def check(text, rules, earlier):
                 excerpt = parts[index]
                 results.append({'check': '保留指定段落', 'pass': excerpt in normalize(text), 'detail': '按空行识别，人工确认选段是否正确。原段：' + excerpt})
         elif kind == 'exact':
-            # Line endings are transport detail (CRLF from some runners), not part of the answer.
-            reply = normalize(text).strip()
+            # Line endings are transport detail (CRLF from some runners), not part of the answer, and so is
+            # whitespace at the end of a line (Markdown hard breaks render the same). Layout inside lines stays.
+            reply = '\n'.join(line.rstrip() for line in normalize(text).strip().split('\n'))
             if rule.get('pattern'):
                 passed = re.fullmatch(rule['pattern'], reply) is not None
-                detail = ('去掉首尾空白后整条回复须完整匹配 ' + repr(rule['pattern']) +
+                detail = ('去掉首尾空白和行末空白后整条回复须完整匹配 ' + repr(rule['pattern']) +
                           '（只放宽分隔符的等价写法，标准值 ' + repr(rule['value']) + '）；附加任何说明都判不一致')
             else:
                 passed = reply == rule['value']
-                detail = '去掉首尾空白、统一换行符后整条回复须等于 ' + repr(rule['value']) + '；附加任何说明都判不一致'
+                detail = '去掉首尾空白和行末空白、统一换行符后整条回复须等于 ' + repr(rule['value']) + '；附加任何说明都判不一致'
             results.append({'check': rule.get('label', '回答与指定值一致'), 'pass': passed, 'detail': detail})
         elif kind == 'matches':
             found = re.search(rule['pattern'], normalize(text)) is not None

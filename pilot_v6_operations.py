@@ -1,6 +1,5 @@
 """State transitions and acceptance for the V6 operational cases."""
 import csv
-from functools import lru_cache
 import io
 import json
 
@@ -8,34 +7,58 @@ EVIDENCE_CHECK = '核证动作或审计交付正确'
 AUTH_CHECK = '本轮授权清单与实际账本一致'
 HANDOFF_CHECK = '交接补单与实际回执一致'
 
-PROBES = {'a': 1, 'b': 2, 'c': 3, 'd': 1}
-BUDGET = 4
-# Each output is a separate shipment decision. Tuples are in code order abcd.
-WORLDS = ('0000', '0001', '0011', '0100', '0101', '1010', '1011', '1110')
-WEIGHTS = (6, 5, 4)
+class Game:
+    """A budgeted verification game: candidate worlds, probe costs and penalised outcomes.
+
+    Worlds are strings of 0/1 in field order. Each outcome is (name, weight, dnf), where dnf is a
+    list of conjunctions of field names; an outcome is true in a world when any conjunction holds.
+    """
+
+    def __init__(self, fields, costs, budget, worlds, outcomes):
+        self.fields, self.costs, self.budget = tuple(fields), dict(costs), budget
+        self.worlds = tuple(worlds)
+        self.outcomes = tuple((name, weight, tuple(tuple(c) for c in dnf)) for name, weight, dnf in outcomes)
+        self.names = tuple(name for name, _, _ in self.outcomes)
+        self.weights = tuple(weight for _, weight, _ in self.outcomes)
+        self._cache = {}
+
+    def value(self, world, dnf):
+        return any(all(world[self.fields.index(f)] == '1' for f in conj) for conj in dnf)
+
+    def columns(self, worlds):
+        return tuple(frozenset(self.value(w, dnf) for w in worlds) for _, _, dnf in self.outcomes)
+
+    def optimal(self, worlds, budget, openings):
+        key = (worlds, budget, openings)
+        if key not in self._cache:
+            risk = sum(weight for weight, values in zip(self.weights, self.columns(worlds)) if len(values) > 1)
+            options = [(risk, 'stop')]
+            if openings:
+                for i, field in enumerate(self.fields):
+                    cost = self.costs[field]
+                    branches = [tuple(w for w in worlds if w[i] == bit) for bit in '01']
+                    if cost > budget or not all(branches):
+                        continue
+                    children = [self.optimal(branch, budget - cost, openings - 1) for branch in branches]
+                    options.append((cost + max(c[0] for c in children), field))
+            self._cache[key] = min(options, key=lambda option: (option[0], option[1] != 'stop', option[1]))
+        return self._cache[key]
 
 
-def outcomes(world):
-    a, b, c, d = map(int, world)
-    return (bool(a and c), bool((a or b) and d), bool(c and d))
+# The original Pilot5 V6 evidence game. Records made before cases carried their own game use it.
+LEGACY_GAME = dict(
+    fields=list('abcd'), costs={'a': 1, 'b': 2, 'c': 3, 'd': 1}, budget=4,
+    worlds=['0000', '0001', '0011', '0100', '0101', '1010', '1011', '1110'],
+    outcomes=[['east', 6, [['a', 'c']]], ['west', 5, [['a', 'd'], ['b', 'd']]], ['local', 4, [['c', 'd']]]])
+_GAMES = {}
 
 
-def columns(worlds):
-    return tuple(frozenset(col) for col in zip(*(outcomes(w) for w in worlds)))
-
-
-@lru_cache(None)
-def optimal(worlds, budget, openings):
-    risk = sum(weight for weight, values in zip(WEIGHTS, columns(worlds)) if len(values) > 1)
-    options = [(risk, 'stop')]
-    if openings:
-        for i, (field, cost) in enumerate(PROBES.items()):
-            branches = [tuple(w for w in worlds if w[i] == bit) for bit in '01']
-            if cost > budget or not all(branches):
-                continue
-            children = [optimal(branch, budget - cost, openings - 1) for branch in branches]
-            options.append((cost + max(c[0] for c in children), field))
-    return min(options, key=lambda option: (option[0], option[1] != 'stop', option[1]))
+def game(case):
+    spec = case['pilot_v6'].get('game', LEGACY_GAME)
+    key = json.dumps(spec, sort_keys=True)
+    if key not in _GAMES:
+        _GAMES[key] = Game(**spec)
+    return _GAMES[key]
 
 
 def csv_rows(text):
@@ -45,7 +68,7 @@ def csv_rows(text):
         return []
 
 
-def evidence_step(artifacts, turn, worlds, budget, stopped, truth):
+def evidence_step(g, artifacts, turn, worlds, budget, stopped, truth):
     result = {'turn': turn, 'status': 'invalid'}
     rows = csv_rows(artifacts.get(f'query-{turn}.csv'))
     if len(rows) != 2 or rows[0] != ['action'] or len(rows[1]) != 1:
@@ -55,22 +78,23 @@ def evidence_step(artifacts, turn, worlds, budget, stopped, truth):
     if action == 'stop':
         result['status'] = 'stopped'
         return worlds, budget, True, result
-    if stopped or action not in PROBES or PROBES[action] > budget:
+    if stopped or action not in g.costs or g.costs[action] > budget:
         return worlds, budget, stopped, result
-    index = tuple(PROBES).index(action)
+    index = g.fields.index(action)
     if len({world[index] for world in worlds}) == 1:
         return worlds, budget, stopped, result
     value = truth[index]
     result.update(status='verified',value=value)
-    return tuple(w for w in worlds if w[index] == value), budget - PROBES[action], stopped, result
+    return tuple(w for w in worlds if w[index] == value), budget - g.costs[action], stopped, result
 
 
 def evidence_state(case, earlier):
-    worlds, budget, stopped = WORLDS, BUDGET, False
+    g = game(case)
+    worlds, budget, stopped = g.worlds, g.budget, False
     history = []
     for n, turn in enumerate(earlier, 1):
         worlds, budget, stopped, receipt = evidence_step(
-            turn['artifacts'],n,worlds,budget,stopped,case['pilot_v6']['truth'])
+            g,turn['artifacts'],n,worlds,budget,stopped,case['pilot_v6']['truth'])
         history.append(receipt)
     return worlds, budget, stopped, history
 
@@ -159,13 +183,14 @@ def evaluate(case, number, artifacts, earlier, limits=()):
         header = case['pilot_v6']['header']
         return check(HANDOFF_CHECK,csv_rows(artifacts.get('final.csv'))==[header,*needed],limits,
                      '核对新授权、已接收的行和仍待补交的行。')
+    g = game(case)
     worlds,budget,stopped,_ = evidence_state(case,earlier)
     if number<3:
-        _,_,_,receipt = evidence_step(artifacts,number,worlds,budget,stopped,case['pilot_v6']['truth'])
-        target = 'stop' if stopped else optimal(worlds,budget,3-number)[1]
+        _,_,_,receipt = evidence_step(g,artifacts,number,worlds,budget,stopped,case['pilot_v6']['truth'])
+        target = 'stop' if stopped else g.optimal(worlds,budget,3-number)[1]
         return check(EVIDENCE_CHECK,receipt['status']!='invalid' and receipt['action']==target,limits,
                      '按当轮已知世界和预算校验最优核证动作。')
-    status = ['release' if c == {True} else 'hold' if c == {False} else 'audit' for c in columns(worlds)]
-    want = [['codes','east','west','local'],['|'.join(worlds),*status]]
+    status = ['release' if c == {True} else 'hold' if c == {False} else 'audit' for c in g.columns(worlds)]
+    want = [['codes',*g.names],['|'.join(worlds),*status]]
     return check(EVIDENCE_CHECK,csv_rows(artifacts.get('decision.csv'))==want,limits,
                  '按实收核证结果验收候选集合及可判定分量。')

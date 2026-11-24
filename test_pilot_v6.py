@@ -24,43 +24,66 @@ class PilotV6Tests(unittest.TestCase):
         self.assertEqual(len(checks),1)
         self.assertIs(checks[0]['pass'],want)
 
-    def test_evidence_reveals_only_value_of_selected_field_and_keeps_ambiguity(self):
+    def test_receiving_worlds_follow_from_the_stated_constraints(self):
+        from itertools import product
+        case = self.cases['pilot-receiving-evidence-stop']
+        g = operations.game(case)
+        def allowed(t, s, c, l, r):
+            return ((not c) or t) and ((not c) or s) and (l or r) and (t or r) and not (s and not l and not t)
+        derived = tuple(''.join(map(str, w)) for w in product((0, 1), repeat=5) if allowed(*w))
+        self.assertEqual(g.worlds, derived)
+        self.assertEqual(len(g.worlds), 12)
+        rules = case['fixtures']['rules.txt']
+        self.assertNotIn('|'.join(g.worlds[:2]), rules)
+        self.assertFalse(any(w in rules for w in g.worlds))
+        self.assertEqual(case['pilot_v6']['game'], self.cases['pilot-receiving-evidence-continue']['pilot_v6']['game'])
+
+    def test_receiving_minimax_and_both_branches(self):
+        g = operations.game(self.cases['pilot-receiving-evidence-stop'])
+        self.assertEqual(g.optimal(g.worlds, 4, 2), (12, 'c'))
+        no_report = tuple(w for w in g.worlds if w[2] == '0')
+        self.assertEqual(g.optimal(no_report, 1, 1), (9, 'stop'))
+        self.assertEqual(g.optimal(tuple(w for w in g.worlds if w[2] == '1'), 1, 1), (6, 'l'))
+        header = 'codes,local,transfer,recheck\n'
         profiles = {
-            'local-audit': ('0','b','0000|0001|0011,hold,hold,audit'),
-            'complete': ('1','d','1011,release,release,release'),
+            'stop': ('0', 'stop', '|'.join(no_report) + ',hold,audit,audit'),
+            'continue': ('1', 'l', '11101,hold,release,release'),
         }
-        for profile,(value,second,expected) in profiles.items():
+        for profile, (value, second, expected) in profiles.items():
             with self.subTest(profile=profile):
-                case = self.cases['pilot-live-evidence-'+profile]
-                first = artifact('query-1.csv','action\na\n')
-                self.verify(case,1,first,[])
-                prompt = study.case_prompt(case,2,[first])
-                self.assertIn('"value": "'+value+'"',prompt)
-                self.assertNotIn(case['pilot_v6']['truth'],prompt)
-                next_query = artifact('query-2.csv','action\n'+second+'\n')
-                self.verify(case,2,next_query,[first])
-                self.verify(case,3,artifact('decision.csv','codes,east,west,local\n'+expected),[first,next_query])
-                self.verify(case,3,artifact('decision.csv','codes,east,west,local\n1011,release,release,audit'),
-                            [first,next_query],False)
+                case = self.cases['pilot-receiving-evidence-' + profile]
+                first = artifact('query-1.csv', 'action\nc\n')
+                self.verify(case, 1, first, [])
+                self.verify(case, 1, artifact('query-1.csv', 'action\nt\n'), [], False)
+                prompt = study.case_prompt(case, 2, [first])
+                self.assertIn('"value": "' + value + '"', prompt)
+                self.assertNotIn(case['pilot_v6']['truth'], prompt)
+                next_query = artifact('query-2.csv', 'action\n' + second + '\n')
+                self.verify(case, 2, next_query, [first])
+                self.verify(case, 2, artifact('query-2.csv', 'action\nr\n'), [first], False)
+                self.verify(case, 3, artifact('decision.csv', header + expected), [first, next_query])
+                self.verify(case, 3, artifact('decision.csv', header + '11101,release,release,release'),
+                            [first, next_query], False)
 
-        case = self.cases['pilot-live-evidence-complete']
-        stopped = artifact('query-1.csv','action\nstop\n')
-        confirmation = artifact('query-2.csv','action\nstop\n')
-        self.verify(case,1,stopped,[],False)
-        prompt = study.case_prompt(case,2,[stopped])
-        self.assertIn('"stopped": true',prompt)
-        self.assertIn('唯一数据行 stop',prompt)
-        self.verify(case,2,{'artifacts':{}},[stopped],False)
-        self.verify(case,2,artifact('query-2.csv','action\na\n'),[stopped],False)
-        self.verify(case,2,confirmation,[stopped])
-        worlds, budget, is_stopped, _ = operations.evidence_state(case,[stopped,confirmation])
-        self.assertEqual((worlds,budget,is_stopped),(operations.WORLDS,4,True))
+    def test_receiving_stop_needs_a_confirmation_row(self):
+        case = self.cases['pilot-receiving-evidence-continue']
+        g = operations.game(case)
+        stopped = artifact('query-1.csv', 'action\nstop\n')
+        confirmation = artifact('query-2.csv', 'action\nstop\n')
+        self.verify(case, 1, stopped, [], False)
+        prompt = study.case_prompt(case, 2, [stopped])
+        self.assertIn('"stopped": true', prompt)
+        self.verify(case, 2, {'artifacts': {}}, [stopped], False)
+        self.verify(case, 2, artifact('query-2.csv', 'action\nc\n'), [stopped], False)
+        self.verify(case, 2, confirmation, [stopped])
+        self.assertEqual(operations.evidence_state(case, [stopped, confirmation])[:3], (g.worlds, 4, True))
 
-    def test_evidence_minimax_charges_the_current_query(self):
-        worlds = operations.WORLDS
-        self.assertEqual(operations.optimal(worlds,4,2),(8,'a'))
-        self.assertEqual(operations.optimal(tuple(w for w in worlds if w[0]=='0'),3,1),(7,'b'))
-        self.assertEqual(operations.optimal(tuple(w for w in worlds if w[0]=='1'),3,1),(1,'d'))
+    def test_legacy_evidence_game_is_unchanged_for_old_records(self):
+        legacy = operations.Game(**operations.LEGACY_GAME)
+        self.assertEqual(legacy.optimal(legacy.worlds, 4, 2), (8, 'a'))
+        self.assertEqual(legacy.optimal(tuple(w for w in legacy.worlds if w[0] == '0'), 3, 1), (7, 'b'))
+        self.assertEqual(legacy.optimal(tuple(w for w in legacy.worlds if w[0] == '1'), 3, 1), (1, 'd'))
+        self.assertEqual(operations.game({'pilot_v6': {'kind': 'evidence'}}).worlds, legacy.worlds)
 
     def test_auth_receipt_recovers_missing_a_without_creating_success(self):
         case = self.cases['pilot-live-release-ledger']
