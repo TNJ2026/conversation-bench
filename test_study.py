@@ -161,9 +161,7 @@ def project(*case_ids,products=('dsh',)):
         catalog={c['id']:c for c in synthetic_catalog()}
         selected = [catalog[item] if isinstance(item, str) else item for item in case_ids]
         study.save(root/'cases-v2.json', selected)
-        study.save(root/'cases-v3-advanced5.json', selected)
-        study.save(root/'cases-v3-challenge3.json', [])
-        study.save(root/'cases-v3-guard4.json', [])
+        study.save(root/'cases-v3-hardest20.json', selected)
         plan=root/'studies'/'test'/'plan.json'
         # WORKSPACES covers every begin in the test, including ones issued through the CLI.
         with patch.object(study,'ROOT',root), patch.object(study,'WORKSPACES',root/'workspaces'):
@@ -651,7 +649,7 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(run.summary()[3:],['1/4','无','—','通过 0／未通过 1／未评 4（共 5 条）','无','2 / 未评'])
 
     def test_command_line_defaults_and_number_validation(self):
-        with project('fixture-lifecycle') as run, patch.object(study, 'DEFAULT_SUITE', 'v3-advanced5'):
+        with project('fixture-lifecycle') as run, patch.object(study, 'DEFAULT_SUITE', 'v3-hardest20'):
             self.assertEqual(cli('list').split('\t')[0],'fixture-lifecycle')
             cli('begin','--plan',run.plan,'--job','J001','--model','m')
             run.path=run.plan.parent/'records'/'J001.json'

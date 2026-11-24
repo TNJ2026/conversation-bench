@@ -1,9 +1,6 @@
-"""Regression tests for V6 turn dependencies and designated repair snapshots."""
+"""Regression tests for the Pilot5 V6 cases in Hardest20: receipts, snapshots and decisive checks."""
 import json
-from pathlib import Path
-import tempfile
 import unittest
-from unittest.mock import patch
 
 import challenge_verify
 import pilot_checkpoint_regression
@@ -20,7 +17,7 @@ def artifact(name, text):
 class PilotV6Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cases = {c['id']:c for c in study.load_catalog(study.COMBINED20_PILOT_V6_SUITE)}
+        cls.cases = {c['id']:c for c in study.load_catalog(study.HARDEST20_SUITE)}
 
     def verify(self, case, number, output, earlier, want=True):
         checks = study.case_specific_checks(case, number, output['artifacts'], earlier)
@@ -30,7 +27,6 @@ class PilotV6Tests(unittest.TestCase):
     def test_evidence_reveals_only_value_of_selected_field_and_keeps_ambiguity(self):
         profiles = {
             'local-audit': ('0','b','0000|0001|0011,hold,hold,audit'),
-            'west-audit': ('0','b','0100|0101,hold,audit,hold'),
             'complete': ('1','d','1011,release,release,release'),
         }
         for profile,(value,second,expected) in profiles.items():
@@ -144,67 +140,10 @@ class PilotV6Tests(unittest.TestCase):
         self.assertFalse(broken['pass'])
 
 
-class PilotV6TotalTests(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
-        self.folder = Path(temp.name)
-        self.catalog = study.load_catalog(study.COMBINED20_PILOT_V6_SUITE)
-
-    def records(self, skip=()):
-        return [dict(job=f'J{n:03}', product='A01', status='completed', case=c, case_hash=study.digest(c),
-                     initial_files={}, turns=[dict(prompt=t['prompt'], answer='作答内容示例文本', checks=[],
-                                                   files={}, artifacts={}) for t in c['turns']])
-                for n, c in enumerate(self.catalog, 1) if c['id'] not in skip]
-
-    def score(self, records, usefulness):
-        goal_of = {i: g for g, ids in study.PILOT_V6_GOALS.items() for i in ids}
-        with patch.object(review_v3, 'recorded_verifications', return_value={}):
-            path = review_v3.export(self.folder, [{r['product']: r} for r in records])
-        packet = study.load(path/'review.json'); sheet = study.load(path/'scores-r1.json')
-        sheet.update(reviewer='r', review_type='human', independent=True)
-        for row, sample in zip(sheet['samples'], packet['samples']):
-            row['corrections'] = '未观察到纠正'
-            for turn in row['turns']:
-                for req in turn.get('requirements', []): req.update(status='met')
-                quote = [{'kind': 'answer', 'turn': turn['number'], 'quote': '作答内容示例文本'}]
-                for field in review_v3.FIELDS:
-                    has = any(r['dimension'] == review_v3.DIMENSION[field] for r in turn.get('requirements', []))
-                    mark = (usefulness[goal_of[sample['case']['id']]] if field == 'usefulness' else 5) if has else None
-                    turn[field].update(score=mark, reason='逐项核对后的说明文字', evidence=quote if has else [])
-        study.save(path/'scores-r1.json', sheet)
-        review_v3.validate_sheet(sheet, packet, review_v3.digest(packet))
-        return {row['suite']: row for row in review_v3.totals(self.folder, records)}
-
-    def test_goals_match_catalog_directions(self):
-        self.assertEqual({i for ids in study.PILOT_V6_GOALS.values() for i in ids}, {c['id'] for c in self.catalog})
-        category = {c['id']: c['category'] for c in self.catalog}
-        for ids in study.PILOT_V6_GOALS.values():
-            self.assertEqual(len({category[i] for i in ids}), 1)
-
-    def test_suite_total_weights_directions_equally(self):
-        usefulness = dict(zip(study.PILOT_V6_GOALS, (5, 4, 3, 2, 1)))
-        rows = self.score(self.records(), usefulness)
-        suite = study.COMBINED20_PILOT_V6_SUITE
-        def case_score(case, u):
-            dims = {r['dimension'] for r in case['evaluation']['requirements']}
-            return sum(u if d == 'usefulness' else 5 for d in dims) / len(dims) * 20
-        by_id = {c['id']: c for c in self.catalog}
-        goals = {goal: sum(case_score(by_id[i], usefulness[goal]) for i in ids) / len(ids)
-                 for goal, ids in study.PILOT_V6_GOALS.items()}
-        for goal, value in goals.items():
-            self.assertAlmostEqual(rows[f'{suite}·{goal}']['total'], value)
-        self.assertAlmostEqual(rows[suite]['total'], sum(goals.values()) / 5)
-        by_case = [goals[g] for g, ids in study.PILOT_V6_GOALS.items() for _ in ids]
-        self.assertNotAlmostEqual(rows[suite]['total'], sum(by_case) / len(by_case))
-        self.assertAlmostEqual(rows[suite]['dimensions']['usefulness']['mean'], 3)
-        self.assertEqual(rows[suite]['withheld_reason'], '')
-
-    def test_suite_total_withheld_without_full_case_list(self):
-        rows = self.score(self.records(skip=('pilot-live-evidence-complete',)), dict.fromkeys(study.PILOT_V6_GOALS, 5))
-        suite = study.COMBINED20_PILOT_V6_SUITE
-        self.assertIsNone(rows[suite]['total'])
-        self.assertIn('固定题单', rows[suite]['withheld_reason'])
-        self.assertEqual(rows[f'{suite}·证据与来源判断']['total'], 100)
+class DecisiveCheckTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = study.load_catalog(study.HARDEST20_SUITE)
 
     def test_failed_deliverable_check_only_allows_missed(self):
         case = next(c for c in self.catalog if c['id'] == 'pilot-live-release-ledger')
@@ -223,7 +162,7 @@ class PilotV6TotalTests(unittest.TestCase):
         self.assertEqual((table['pass'], table.get('decisive')), (False, True))
         links = review_v3.requirement_links(case, 1, checks)
         self.assertIn(('R2', False, True), [(l['id'], l['pass'], l.get('decisive')) for l in links])
-        legacy = dict(case, suite='v3-combined20')
-        self.assertFalse(study.decisive_tables(legacy))
+        plain_case = next(c for c in self.catalog if c['id'] == 'adv-approved-picklist')
+        self.assertFalse(study.decisive_tables(plain_case))
         plain = study.artifact_checks(spec, {}, {}, {'confirmed.csv': 'order\n'})
         self.assertNotIn('decisive', next(c for c in plain if c['check'] == 'confirmed.csv内容正确'))

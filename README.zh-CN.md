@@ -4,11 +4,9 @@
 
 [中文](README.zh-CN.md) | [English](README.md)
 
-Python 3.9+，无第三方依赖。入口为 `study.py`，支持 DeepSeek Harness（`dsh`）、ChatGPT（`chatgpt`）和 Hermes（`hermes`）。默认题库 `v3-combined20` 共 20 题、43 轮，五个测试目标各 4 道。默认两款应用共 40 次会话，单款 20 次，三款 60 次。[题目分组](docs/combined20.md)
+Python 3.9+，无第三方依赖。入口为 `study.py`，支持 DeepSeek Harness（`dsh`）、ChatGPT（`chatgpt`）和 Hermes（`hermes`）。唯一题库 `v3-hardest20` 共 20 题、57 轮，五个测试目标各 4 道。默认两款应用共 40 次会话，单款 20 次，三款 60 次。[题目与选题依据](docs/hardest20.md)
 
 每题提供逐轮提示、独立材料目录、产物快照、协议分组、对照报告和匿名文本评审导出。短会话套件由操作员操作桌面应用，不模拟用户自答，也不自动点击应用或直接调用模型API。另有 `dshrun.py`、`codexrun.py`、`clauderun.py` 通过 DSH SDK、Codex CLI 或 Claude Code CLI 顺序执行同一套短会话题目。[会话测试 V3](docs/conversation-evaluation-v3.md)
-
-可用 `--suite` 选用 `v3-combined11`、`v3-combined8` 或单个子题组。[Advanced5](docs/advanced5.md) · [Challenge3](docs/challenge3.md) · [Guard4](docs/guard4.md)
 
 ## 加入 Hermes
 
@@ -134,10 +132,10 @@ python3 study.py list
 # 默认 20 个案例，每款应用各一次，共 40 次会话
 python3 study.py create --output studies/another-round/plan.json --seed 73
 # 只复测出现差异的案例，每款应用追加两次
-python3 study.py create --suite v3-advanced5 --cases adv-room-reassignment,adv-shipment-update \
+python3 study.py create --cases guard-confirm-supersede,repair-overnight-window \
   --repeat 2 --output studies/focused-retest/plan.json
 # 仅复测 Hermes 的这两个案例，各两次：4次会话
-python3 study.py create --suite v3-advanced5 --products hermes --cases adv-room-reassignment,adv-shipment-update \
+python3 study.py create --products hermes --cases guard-confirm-supersede,repair-overnight-window \
   --repeat 2 --output studies/hermes-retest/plan.json
 ```
 
@@ -149,7 +147,7 @@ python3 study.py create --suite v3-advanced5 --products hermes --cases adv-room-
 
 文件返工自动保存每轮HTML、Markdown、CSV和原材料内容，校验原材料哈希、首稿是否包含全部三个指定section且未引用外部脚本、样式或媒体、未要求改动的两节是否逐字保持，以及每个返工轮风险分析一节是否确有变化；讨论轮和只读轮与上一轮比较文件哈希。缺失材料案例将新出现的同名路径标为待人工核验；新建模板或模拟数据本身不能证明伪造读取，需结合回答与工具证据判断。干预案例将记录的延迟与5秒上限比较，作为协议检查单列；超过上限的会话不能标为有效，未测量延迟时留待人工确认。非UTF-8的产物仍会保存并标为需人工确认。section有变化不等于改得正确。哈希无法发现改后恢复，也不能证明浏览器实际预览成功。实际预览、工具过程和运行中停止仍需人工证据。文件及截图可能包含个人信息，分享前审阅。
 
-题面分别由 `python3 suite_advanced5.py` 和 `python3 suite_challenge3.py` 写入各自的 JSON 题库。文本约束检查由 `checks.py` 提供。
+题库 `cases-v3-hardest20.json` 是冻结快照，不再由生成脚本写入。文本约束检查由 `checks.py` 提供。
 
 ## 项目自检
 
@@ -157,7 +155,7 @@ python3 study.py create --suite v3-advanced5 --products hermes --cases adv-room-
 python3 -m unittest -v
 ```
 
-自检只使用临时数据，不制造产品测评结果。覆盖全部文本检查、案例数量及已保存案例与生成器的一致性、应用选择与轮换、协议对照排除、失败保留、section与文件变化检查、缺失材料与干预处理、逐轮保存、中断后继续、评分校验（未评条目、依据长度、空值）、人工验收与自动检查的冲突、超时干预不得标为有效、报告汇总列、命令行默认值、HTML转义、双/三方匿名导出与评审分数并入报告以及旧计划兼容。
+自检只使用临时数据，不制造产品测评结果。覆盖全部文本检查、Hardest20 的题数与目标分组、应用选择与轮换、协议对照排除、失败保留、section与文件变化检查、缺失材料与干预处理、逐轮保存、中断后继续、评分校验（未评条目、依据长度、空值）、人工验收与自动检查的冲突、超时干预不得标为有效、报告汇总列、命令行默认值、HTML转义、双/三方匿名导出与评审分数并入报告以及旧计划兼容。
 
 ## Claude Code CLI 批量运行
 
@@ -165,4 +163,4 @@ python3 -m unittest -v
 
 ## Codex CLI 批量运行
 
-新增 `codexrun.py`，支持指定多个模型与推理强度，默认使用 Combined20，全部可顺序自动执行。先 `prepare` 冻结计划，再 `run` 批量调用；每题独立会话，同题逐轮恢复，保存原始事件与失败记录。见[使用说明与隔离边界](docs/codex-cli-batch.md)。CLI逻辑分离不等于严格保密隔离，也不代表桌面端测试。
+新增 `codexrun.py`，支持指定多个模型与推理强度，默认使用 Hardest20，全部可顺序自动执行。先 `prepare` 冻结计划，再 `run` 批量调用；每题独立会话，同题逐轮恢复，保存原始事件与失败记录。见[使用说明与隔离边界](docs/codex-cli-batch.md)。CLI逻辑分离不等于严格保密隔离，也不代表桌面端测试。

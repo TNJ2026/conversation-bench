@@ -1,68 +1,52 @@
-"""Hardest20 is derived from its sources, keeps their graders, and totals by goal."""
+"""Hardest20 is the only suite, keeps its graders, and totals by goal."""
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-import build_hardest20
 import challenge_verify
 import review_v3
 import study
-
-CHANGED = ('turns', 'acceptance', 'evaluation', 'revision')
-
 
 class Hardest20CatalogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.cases = {c['id']: c for c in study.load_catalog(study.HARDEST20_SUITE)}
 
-    def test_file_matches_sources(self):
-        path = study.ROOT/f'cases-{study.HARDEST20_SUITE}.json'
-        self.assertEqual(path.read_text(encoding='utf-8'), build_hardest20.render(build_hardest20.build()))
+    def test_only_hardest20_remains(self):
+        self.assertEqual(study.SUITES, (study.HARDEST20_SUITE,))
+        self.assertEqual(study.DEFAULT_SUITE, study.HARDEST20_SUITE)
+        self.assertEqual(sorted(p.name for p in study.ROOT.glob('cases-*.json')), ['cases-v3-hardest20.json'])
 
     def test_four_cases_per_goal(self):
         ids = [i for ids in study.HARDEST20_GOALS.values() for i in ids]
         self.assertEqual(list(self.cases), ids)
         self.assertEqual(len(set(ids)), 20)
         self.assertTrue(all(len(ids) == 4 for ids in study.HARDEST20_GOALS.values()))
+        self.assertEqual(sum(len(c['turns']) for c in self.cases.values()), 57)
 
-    def test_v6_cases_are_unchanged(self):
-        v6 = {c['id']: c for c in study.load_catalog(study.COMBINED20_PILOT_V6_SUITE)}
-        for case_id, case in self.cases.items():
-            if case_id not in study.HARDEST20_SOURCES:
-                self.assertEqual(case, v6[case_id])
+    def test_cases_name_the_suite_and_their_origin(self):
+        for case in self.cases.values():
+            self.assertEqual(case['suite'], study.HARDEST20_SUITE)
+            self.assertTrue(case['source_suite'], case['id'])
 
-    def test_combined20_cases_only_add_chinese_reply(self):
-        catalogs = {name: {c['id']: c for c in study.load_catalog(name)}
-                    for name in set(study.HARDEST20_SOURCES.values()) | set(build_hardest20.REVISION_CATALOGS)}
-        for case_id, suite in study.HARDEST20_SOURCES.items():
-            with self.subTest(case=case_id):
-                case, source = self.cases[case_id], catalogs[suite][case_id]
-                self.assertEqual({k: v for k, v in case.items() if k not in CHANGED},
-                                 {k: v for k, v in source.items() if k not in CHANGED})
-                self.assertGreater(case['revision'], max(catalogs[name][case_id]['revision']
-                                                         for name in build_hardest20.REVISION_CATALOGS))
-                rule = case['evaluation']['requirements'][-1]
-                self.assertEqual((rule['text'], rule['dimension'], rule['importance']),
-                                 (study.CHINESE_REPLY, 'instruction', 'minor'))
-                self.assertEqual(case['evaluation']['requirements'][:-1], source['evaluation']['requirements'])
-                self.assertEqual(case['acceptance'], [*source['acceptance'], study.CHINESE_REPLY])
-                for n, (turn, original) in enumerate(zip(case['turns'], source['turns']), 1):
-                    fixed = any(r.get('kind') in ('exact', 'json') for r in original.get('checks', []))
+    def test_every_open_reply_turn_asks_for_chinese(self):
+        for case in self.cases.values():
+            with self.subTest(case=case['id']):
+                rule = next(r for r in case['evaluation']['requirements'] if r['text'] == study.CHINESE_REPLY)
+                self.assertEqual((rule['dimension'], rule['importance']), ('instruction', 'minor'))
+                for n, turn in enumerate(case['turns'], 1):
+                    fixed = any(r.get('kind') in ('exact', 'json') for r in turn.get('checks', []))
                     self.assertEqual(n in rule['active_turns'], not fixed)
-                    self.assertEqual({k: v for k, v in turn.items() if k != 'prompt'},
-                                     {k: v for k, v in original.items() if k != 'prompt'})
-                    expected = original['prompt'] if fixed else turn['prompt']
-                    self.assertEqual(turn['prompt'], expected)
-                    if not fixed:
-                        self.assertTrue(turn['prompt'].endswith(study.CHINESE_REPLY))
-                        self.assertEqual(turn['prompt'].removesuffix(study.CHINESE_REPLY).rstrip(),
-                                         original['prompt'].rstrip())
+                    self.assertEqual(study.CHINESE_REPLY in turn['prompt'], not fixed)
 
-    def test_repair_cases_keep_hidden_regressions(self):
+    def test_graders_still_apply(self):
         for case_id in study.HARDEST20_GOALS['工程修复']:
             self.assertIsNotNone(challenge_verify.repair_spec(case_id), case_id)
+        for case_id in challenge_verify.STRUCTURAL_CASES:
+            self.assertIn(case_id, self.cases)
+            labels = set().union(*study.automatic_check_labels(self.cases[case_id]).values())
+            self.assertIn(challenge_verify.CHECK_LABELS['file_scope'], labels)
 
 
 class Hardest20TotalTests(unittest.TestCase):
@@ -109,4 +93,4 @@ class Hardest20TotalTests(unittest.TestCase):
             self.assertAlmostEqual(rows[f'{label}·{goal}']['total'], value)
         self.assertAlmostEqual(rows[label]['total'], sum(goals.values()) / 5)
         self.assertNotIn(review_v3.COMBINED20, rows)
-        self.assertFalse(any(name.startswith(study.COMBINED20_PILOT_V6_SUITE + '·') for name in rows))
+        self.assertEqual(set(rows), {label, *(f'{label}·{g}' for g in goals), study.HARDEST20_SUITE})

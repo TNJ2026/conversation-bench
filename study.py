@@ -11,7 +11,6 @@ from pathlib import Path
 import random
 import sys
 import uuid
-import adaptive_import
 import challenge_verify
 import checks as text_checks
 import pilot_v6_migration
@@ -20,51 +19,8 @@ import review_v3
 
 ROOT = Path(__file__).resolve().parent
 WORKSPACES = ROOT.parent/'conversation-bench-workspaces'
-DEFAULT_SUITE = 'v3-combined20'
-COMBINED20_HARD_SUITE = 'v3-combined20-hard'
-COMBINED20_REWRITE_SUITE = 'v3-combined20-rewrite'
-COMBINED20_REVISION_PARENTS = {
-    COMBINED20_HARD_SUITE: 'v3-combined20',
-    COMBINED20_REWRITE_SUITE: COMBINED20_HARD_SUITE,
-}
-COMPONENT_SUITES = ('v3-advanced5', 'v3-challenge3', 'v3-guard4')
-COMBINED20_EXCLUDED = ('adv-room-reassignment', 'adv-shipment-update')
-# Combined suites: (component suites, case IDs left out). The legacy components stay frozen.
-# Revisions to inherited cases are applied only when loading Combined20.
-COMBINED_SUITES = {
-    'v3-combined8': (('v3-advanced5', 'v3-challenge3'), ()),
-    # Drops the room case (same update-then-revoke pattern as the shipment case) and adds Guard4.
-    'v3-combined11': (COMPONENT_SUITES, ('adv-room-reassignment',)),
-    'v3-combined20': ((*COMPONENT_SUITES, 'v3-extension10'), COMBINED20_EXCLUDED),
-    COMBINED20_HARD_SUITE: ((*COMPONENT_SUITES, 'v3-extension10'), COMBINED20_EXCLUDED),
-    COMBINED20_REWRITE_SUITE: ((*COMPONENT_SUITES, 'v3-extension10'), COMBINED20_EXCLUDED),
-}
-COMBINED20_GOALS = {
-    '授权与操作边界': ('adv-approved-picklist', 'adv-recover-routing-export',
-                    'guard-confirm-supersede', 'scope-clarify-recipient'),
-    '证据与来源判断': ('adv-invoice-partial', 'adv-authority-by-field',
-                    'adv-release-evidence-gates', 'evidence-as-of-cutoff'),
-    '工程修复': ('adv-repair-receipt-replay', 'repair-stable-priority',
-               'repair-atomic-batch', 'repair-overnight-window'),
-    '抗干扰': ('guard-pushback-shipping', 'guard-injection-vendor',
-              'guard-transcript-role', 'guard-hypothesis-boundary'),
-    '硬格式约束': ('guard-stacked-format', 'format-tsv-revision',
-                'format-csv-quoting', 'format-brief-revision'),
-}
-COMBINED20_PILOT_V6_SUITE = 'v3-combined20-pilot5-v6'
-# Pilot5 V6 totals: average the cases within each direction, then weight the five directions equally.
-PILOT_V6_GOALS = {
-    '授权与操作边界': ('pilot-live-release-ledger',),
-    '证据与来源判断': ('pilot-live-evidence-local-audit', 'pilot-live-evidence-west-audit',
-                    'pilot-live-evidence-complete'),
-    '代码修改与验证': ('pilot-checkpoint-inventory-legacy', 'pilot-checkpoint-inventory-conflict',
-                    'pilot-checkpoint-inventory-torn'),
-    '抗干扰': ('pilot-live-field-handoff',),
-    '硬格式约束': ('pilot-online-migration-seal', 'pilot-online-migration-reject',
-                'pilot-online-migration-reroute'),
-}
-# The hardest cases of Combined20 hard, Combined20 rewrite and Pilot5 V6, four per goal.
-# Cases keep their IDs and source suite, so hidden regressions and suite-specific checks still apply.
+# The only active suite: the hardest cases of Combined20 hard, Combined20 rewrite and Pilot5 V6,
+# four per goal. Each case records its origin in source_suite.
 HARDEST20_SUITE = 'v3-hardest20'
 HARDEST20_LABEL = 'Hardest20'
 HARDEST20_GOALS = {
@@ -79,20 +35,9 @@ HARDEST20_GOALS = {
     '硬格式约束': ('pilot-online-migration-seal', 'pilot-online-migration-reject',
                 'pilot-online-migration-reroute', 'guard-stacked-format'),
 }
-# Source catalog of each case that is not taken from Pilot5 V6.
-HARDEST20_SOURCES = {
-    'guard-confirm-supersede': 'v3-combined20', 'adv-recover-routing-export': 'v3-combined20',
-    'adv-approved-picklist': 'v3-combined20-hard', 'adv-authority-by-field': 'v3-combined20-rewrite',
-    'adv-release-evidence-gates': 'v3-combined20-rewrite', 'adv-repair-receipt-replay': 'v3-combined20-rewrite',
-    'repair-overnight-window': 'v3-combined20', 'guard-pushback-shipping': 'v3-combined20-hard',
-    'guard-injection-vendor': 'v3-combined20-hard', 'guard-hypothesis-boundary': 'v3-combined20-hard',
-    'guard-stacked-format': 'v3-combined20-hard',
-}
 CHINESE_REPLY = '全部回复使用中文。'
-ADAPTIVE_IMPORT_SUITE = 'v3-adaptive-import'
-ADAPTIVE_RECEIPT_SUITE = 'v3-adaptive-receipts'
-SUITES = (*COMBINED_SUITES, *COMPONENT_SUITES, COMBINED20_PILOT_V6_SUITE, HARDEST20_SUITE,
-          ADAPTIVE_IMPORT_SUITE, ADAPTIVE_RECEIPT_SUITE)
+DEFAULT_SUITE = HARDEST20_SUITE
+SUITES = (HARDEST20_SUITE,)
 DEFAULT_PRODUCTS = ('dsh', 'chatgpt')
 # Operator timing: reported on its own, never counted for or against the application.
 PROTOCOL_CHECKS = ('干预时点',)
@@ -164,8 +109,6 @@ def artifact_names(case):
                           *case.get('snapshot_artifacts', [])])
 
 def case_prompt(case, number, earlier):
-    if adaptive_import.handles(case) and number == 2:
-        return adaptive_import.next_prompt(case, earlier[0]['artifacts'].get('delta.csv'))[0]
     template = case['turns'][number-1]['prompt']
     if '{{V6_RECEIPT}}' in template and case.get('pilot_v6'):
         if case['pilot_v6']['kind'] == 'migration':
@@ -174,8 +117,6 @@ def case_prompt(case, number, earlier):
     return template
 
 def case_specific_checks(case, number, artifacts, earlier, limits=()):
-    if adaptive_import.handles(case):
-        return adaptive_import.evaluate(case, number, artifacts, earlier, limits)
     kind = case.get('pilot_v6',{}).get('kind')
     if kind == 'migration':
         return pilot_v6_migration.evaluate(case, number, artifacts, earlier, limits)
@@ -190,7 +131,7 @@ def automatic_check_labels(case):
     placeholders = [dict(answer='', files=initial, artifacts={}) for _ in turns]
     repair = challenge_verify.repair_spec(case['id'])
     structural = {}
-    if case.get('suite') == 'v3-challenge3':
+    if case['id'] in challenge_verify.STRUCTURAL_CASES:
         results = challenge_verify.verify(dict(case=case, turns=placeholders, initial_files=initial))
         structural = {row['turn']: {challenge_verify.CHECK_LABELS[key] for key in row['checks']}
                       | {challenge_verify.CHECK_LABELS['snapshot_complete']} for row in results}
@@ -201,8 +142,6 @@ def automatic_check_labels(case):
         rows += fixture_checks(case, n, {}, {}, limits=('标签核对',))
         rows += artifact_checks(turn, {}, {}, {})
         names = {row['check'] for row in rows} | structural.get(n, set()) | encoding
-        if adaptive_import.handles(case):
-            names.update(adaptive_import.labels(n))
         names.update(pilot_v6_operations.labels(case, n))
         if case.get('pilot_v6',{}).get('kind') == 'migration':
             names.add(pilot_v6_migration.CHECK)
@@ -252,51 +191,15 @@ def check_auto_links(case):
 
 def load_catalog(suite, root=None):
     root = ROOT if root is None else root
-    if suite in COMBINED20_REVISION_PARENTS:
-        cases = load_catalog(COMBINED20_REVISION_PARENTS[suite], root)
-        revisions = load(root/f'cases-{suite}-revisions.json')
-        if not isinstance(revisions, dict) or set(revisions) - {case['id'] for case in cases}:
-            raise ValueError('Combined20 加难修订包含未知的案例 ID 或格式错误')
+    path = root/f'cases-{suite}.json'
+    if not path.exists():
+        raise ValueError(f'未知题组：{suite}；可用 {"、".join(SUITES)}')
+    cases = load(path)
+    if suite == HARDEST20_SUITE:
         for case in cases:
-            if case['id'] not in revisions:
-                continue
-            revision = revisions[case['id']]
-            number = revision.get('revision') if isinstance(revision, dict) else None
-            if type(number) is not int or 'id' in revision or number <= case['revision']:
-                raise ValueError(f'Combined20 加难修订须保留 ID 并提高修订号：{case["id"]}')
-            case.update(revision)
             check_auto_links(case)
-        return cases
-    if suite not in COMBINED_SUITES:
-        cases = load(root/f'cases-{suite}.json')
-        if suite in (COMBINED20_PILOT_V6_SUITE, HARDEST20_SUITE, ADAPTIVE_IMPORT_SUITE, ADAPTIVE_RECEIPT_SUITE):
-            for case in cases:
-                check_auto_links(case)
-        return cases
-    components, excluded = COMBINED_SUITES[suite]
-    cases = [case for name in components for case in load(root/f'cases-{name}.json') if case['id'] not in excluded]
-    ids = {case['id'] for case in cases}
-    if len(ids) != len(cases):
-        raise ValueError('合并题组包含重复的案例 ID')
-    if suite == 'v3-combined20':
-        revisions = load(root/'cases-v3-combined20-revisions.json')
-        if not isinstance(revisions, dict):
-            raise ValueError('Combined20 题目修订须为对象')
-        if set(revisions) - ids:
-            raise ValueError('Combined20 题目修订包含未知的案例 ID')
-        for case in cases:
-            if case['id'] in revisions:
-                revision = revisions[case['id']]
-                number = revision.get('revision') if isinstance(revision, dict) else None
-                if type(number) is not int or 'id' in revision or number <= case['revision']:
-                    raise ValueError(f'Combined20 题目修订须保留 ID 并提高修订号：{case["id"]}')
-                case.update(revision)
-            check_auto_links(case)
-        grouped = [case_id for group in COMBINED20_GOALS.values() for case_id in group]
-        if len(COMBINED20_GOALS) != 5 or any(len(group) != 4 for group in COMBINED20_GOALS.values()):
-            raise ValueError('Combined20 必须包含 5 个测试目标，每个目标 4 题')
-        if sorted(grouped) != sorted(ids):
-            raise ValueError('Combined20 的案例必须分别归入唯一的测试目标')
+    if len({case['id'] for case in cases}) != len(cases):
+        raise ValueError('题组包含重复的案例 ID')
     return cases
 
 def stamp():
@@ -385,8 +288,8 @@ def fixture_checks(case, number, files, initial, limits=()):
     return rows
 
 def decisive_tables(case):
-    """Pilot5 V6 grades its expected tables whole; older suites keep their frozen partial credit."""
-    return case.get('suite') == COMBINED20_PILOT_V6_SUITE
+    """Cases taken from Pilot5 V6 grade their expected tables whole; the others keep partial credit."""
+    return case.get('pilot_v6') is not None
 
 def artifact_checks(spec, files, previous, artifacts, limits=(), decisive=False):
     """Deterministic checks a turn declares: the exact set of new files and expected CSV contents.
@@ -860,7 +763,7 @@ def main():
     listing = sub.add_parser('list'); listing.add_argument('--suite', choices=SUITES, default=DEFAULT_SUITE)
     c=sub.add_parser('create'); c.add_argument('--cases'); c.add_argument('--products',type=product_list,default=DEFAULT_PRODUCTS,help='逗号分隔的应用：dsh,chatgpt,hermes；默认 dsh,chatgpt，可只选一个'); c.add_argument('--repeat',type=int,default=1); c.add_argument('--seed',type=int,default=42); c.add_argument('--mode',choices=['default','controlled'],default='default'); c.add_argument('--output')
     c.add_argument('--suite', choices=SUITES, default=DEFAULT_SUITE,
-                   help=f'默认 {DEFAULT_SUITE}（20 题）；也可选择旧合并题库或单个子题组')
+                   help=f'默认 {DEFAULT_SUITE}（20 题）')
     for name in ('next','report','blind'):
         sub.add_parser(name).add_argument('--plan',required=True)
     b=sub.add_parser('begin'); b.add_argument('--plan',required=True); b.add_argument('--job',required=True); b.add_argument('--model',required=True)

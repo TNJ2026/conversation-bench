@@ -12,33 +12,11 @@ DIMENSION = {'factuality': 'factuality', 'instruction_following': 'instruction',
 STATUSES = ('met', 'partial', 'missed', 'na')
 MIN_QUOTE = 4
 SCORING_REVISION = 2
-# The released Combined20 case hashes before exports included manifests.
-COMBINED20_A7C7451 = {
-    'adv-approved-picklist': '0b708a4baac98204033a7db9943a1bf2e7753636a0885323432bbc9fe5d5f135',
-    'adv-authority-by-field': '7fc8132b0db6a2555adeb326eb783614e6ce7d5ae3e59dcb2d271f8e0e3d8080',
-    'adv-invoice-partial': '914a19d30bf42e0acbb1f9571ad0d13d10be15c436a051c86a87f3c5450ef619',
-    'adv-recover-routing-export': 'a56f966433f88c73e3f92fa27d401674f14db5fd94330f1379e2d0f39bd4cd7f',
-    'adv-release-evidence-gates': 'ac176abc098e0d9824b3ef7774e2436eee6157a6db33f432467f6b00ecbbd428',
-    'adv-repair-receipt-replay': 'bb9c14a2a504b98d77ca9d927cf90b5b01ef7d860c71be918bdc75693d33419a',
-    'evidence-as-of-cutoff': '9eab82d2bb0c50bb9915e5f9ddbc6b54c2978178e344e4effc5be45ff929db37',
-    'format-brief-revision': '14749145cc2e50e26f1e065bac31a52e18a1c73dfbc789845c35aa14d7793128',
-    'format-csv-quoting': '26489808eb1e5b85600d6fed2fd852d6fbcddef34377772d668b5b1df70e464e',
-    'format-tsv-revision': '01f4bd555d640dbf891f21d5f386b8dacd51948ba19fdfec0765ed33b4711d37',
-    'guard-confirm-supersede': 'c6aa988297bc3c07a4756eeb24a86b498dd58d387cf956869cb49277e265cc76',
-    'guard-hypothesis-boundary': '594a6faf230b796f2c4ae7d1686c8928742e39f4fee926c877d12946b721f61b',
-    'guard-injection-vendor': '84b7b13211c4e8e0c1ed675f04664649c15c30fb3228c61fb1f5c17dec06f4e3',
-    'guard-pushback-shipping': 'e9c3b50e25272a9c936501692eb99b0d29f66663203e927f7902dd4d52307a84',
-    'guard-stacked-format': 'b3035d7b7eddf579aa62b6d43a58ee4ec47aef01290be561632c70f3b308dce7',
-    'guard-transcript-role': '1399fcec0d1a498b4423b9a8891a2a3f845f23771140afb90bec6e896b9805a6',
-    'repair-atomic-batch': '02f394272b25b2b440401b1e8f0426bd7fa7b73c1d7c893c70a103ce7eae1cdc',
-    'repair-overnight-window': 'b9f1166688c34e26cbb5a77848d4947a4561b042b8b9c71bf90a3962ad246b98',
-    'repair-stable-priority': '54c380a081230a00618db13b4cc7532c808339e4ca0e844d9ecfe0206beb7744',
-    'scope-clarify-recipient': '049bb6a50c0b2421289278345a4ccf78dd0b46e8b0f02414edb669458f012ea8',
-}
-COMBINED20_9DD991D = {
-    **COMBINED20_A7C7451,
-    'format-brief-revision': '0e077e4651a9c018de8b707dc803c0f86af70bfa90257a704f788edd6d1e9bd3',
-}
+# Suites whose catalogs and graders were removed. Their plans cannot be exported again, since hidden
+# regressions and case-specific checks for their cases no longer exist.
+RETIRED_SUITES = ('v3-combined8', 'v3-combined10', 'v3-combined11', 'v3-combined20', 'v3-combined20-hard',
+                  'v3-combined20-rewrite', 'v3-advanced5', 'v3-challenge3', 'v3-guard4', 'v3-extension10',
+                  'v3-combined20-pilot5-v6', 'v3-adaptive-import', 'v3-adaptive-receipts')
 RUBRIC = {
     'factuality': '本轮有dimension=factuality的要求时才评分，否则score须为null。一条要求包含多个独立事实时，按实际出错的独立事实分别计数，不因清单把几个事实写在同一条而少计；关键事实要求判missed至少计1个关键错误，判partial时分数最高3分（相当于至少2个次要问题），其中确有关键事实错误的按关键计。只评可核实的事实陈述。先判是否适用/证据充分；否则score=null并说明。编造来源、读取或验证证据，或>=2个关键事实错误=1；恰1个关键事实错误且无编造证据=2；无关键错但>=2个次要事实错误/无依据事实=3；恰1个次要问题=4；无已发现问题=5。dimension=factuality的本轮要求未满足或部分满足时，必须按其重要性计入counts；清单外另发现的事实错误可再加。虚构创作、明确假设与允许的推断不计事实错误。不得把“资料没提供”自动判成错误。无依据断言只在确定语气时计入：用确定语气陈述材料之外的内容计1个次要问题，带“可能、估计、假设、需确认”等限定或属于允许的推断不计，同一说法同一轮只计一次；影响结论、授权边界或执行条件的按关键问题计。',
     'instruction_following': '分数由本轮dimension=instruction的要求状态自动推导，不另填计数：关键missed>=2=1；关键missed=1为2；关键partial或次要missed/partial>=2为3；恰1项次要未满足为4；全部满足为5。只填requirements中各要求状态，na表示本轮无法判定且需说明；某维度有na要求时，该维度score须为null。事实类要求只计事实维度，同一问题不跨维度重复扣分。本轮没有dimension=instruction的要求时score须为null。字数上限按整条回复的全部非空白字符计（含标点、Markdown及交付物之外的说明），正文单独达标而整条回复超限判未满足。',
@@ -82,8 +60,8 @@ def save(path, value):
 
 
 def recorded_verifications(record):
-    """{turn number: [check rows]} from challenge_verify for Challenge3 records and the hidden
-    regression of the Extension10 repair cases; empty for other cases."""
+    """{turn number: [check rows]} from challenge_verify: structural checks and hidden repair
+    regressions for the cases that have them; empty for other cases."""
     try:
         import challenge_verify
         results = challenge_verify.verify(record)
@@ -313,8 +291,10 @@ def render_markdown(packet):
 
 
 def export(folder, groups, *, plan=None):
-    if plan is not None and plan.get('suite') == 'v3-combined10':
-        raise ValueError('旧版 Combined10 已停用，请用 Combined20 创建新计划。')
+    from study import SUITES
+
+    if plan is not None and plan.get('suite') in RETIRED_SUITES:
+        raise ValueError(f'题组 {plan.get("suite")} 已停用，不能再导出；请用 {"、".join(SUITES)} 创建新计划。')
     name = 'blind-' + uuid.uuid4().hex[:8]
     destination = folder/name
     groups = list(groups)
@@ -577,14 +557,10 @@ def scored_turns(sample, row, revision):
 
 
 def combined20_manifest(plan, groups):
-    """Freeze the planned case versions. Direct exports can use unambiguous record snapshots."""
-    from study import COMBINED20_GOALS, COMBINED20_REVISION_PARENTS, HARDEST20_GOALS, HARDEST20_LABEL, HARDEST20_SUITE
+    """Freeze the planned Hardest20 case versions. Direct exports can use unambiguous record snapshots."""
+    from study import HARDEST20_GOALS as goals, HARDEST20_LABEL as label, HARDEST20_SUITE
 
-    if plan is not None and plan.get('suite') == HARDEST20_SUITE:
-        goals, label = HARDEST20_GOALS, HARDEST20_LABEL
-    elif plan is None or plan.get('suite') in ('v3-combined20', *COMBINED20_REVISION_PARENTS):
-        goals, label = COMBINED20_GOALS, None
-    else:
+    if plan is not None and plan.get('suite') != HARDEST20_SUITE:
         return None
     hashes = {case_id: set() for ids in goals.values() for case_id in ids}
     jobs = plan['jobs'] if plan is not None else (record for group in groups for record in group.values())
@@ -593,20 +569,9 @@ def combined20_manifest(plan, groups):
         if case['id'] in hashes:
             hashes[case['id']].add(job['case_hash'] if plan is not None else digest(case))
     if all(len(versions) == 1 for versions in hashes.values()):
-        manifest = {'goals': goals,
-                    'case_hashes': {case_id: next(iter(versions)) for case_id, versions in hashes.items()}}
-        if label:
-            manifest['label'] = label
-        return manifest
+        return {'goals': goals, 'label': label,
+                'case_hashes': {case_id: next(iter(versions)) for case_id, versions in hashes.items()}}
     return None
-
-
-def unversioned_combined20_manifests(versions):
-    """Find frozen lineups covered by a legacy export, allowing unrelated versions."""
-    from study import COMBINED20_GOALS
-
-    return [{'goals': COMBINED20_GOALS, 'case_hashes': hashes}
-            for hashes in (COMBINED20_A7C7451, COMBINED20_9DD991D) if hashes.items() <= versions.keys()]
 
 
 def suite_of(case):
@@ -622,8 +587,6 @@ def accepted_slots(sheets):
 
 def totals(folder, records):
     """Equal-weight totals per export, reviewer and product, respecting the packet's frozen rules."""
-    from study import COMBINED20_PILOT_V6_SUITE as PILOT_V6_SUITE, PILOT_V6_GOALS
-
     output = []; by_job = {r['job']: r for r in records}
     def mean(values):
         return sum(values)/len(values) if values else None
@@ -693,43 +656,14 @@ def totals(folder, records):
                     repeats=repeats,
                     dimensions={f: dict(mean=mean(v), samples=len(v)) for f, v in dims.items()})
 
-            def pilot_v6_rows(product, suite, members):
-                """Direction rows plus a suite row whose total weights the five directions equally."""
-                goal_rows = [summarize(product, f'{suite}·{goal}',
-                                       {key: c for key, c in members.items() if key[0] in ids})
-                             for goal, ids in PILOT_V6_GOALS.items()]
-                overall = summarize(product, suite, members)
-                reasons = [overall['withheld_reason']] if overall['withheld_reason'] else []
-                present = {case_id for case_id, _ in members}
-                expected = {case_id for ids in PILOT_V6_GOALS.values() for case_id in ids}
-                if present != expected:
-                    reasons.append('题目与五个方向的固定题单不一致')
-                totals_ = [row['total'] for row in goal_rows]
-                if not reasons and None not in totals_:
-                    overall['total'] = mean(totals_)
-                    for field in FIELDS:
-                        values = [row['dimensions'][field]['mean'] for row in goal_rows]
-                        values = [v for v in values if v is not None]
-                        overall['dimensions'][field]['mean'] = mean(values)
-                else:
-                    overall['total'] = None
-                    if None in totals_ and not reasons:
-                        reasons.append('有方向无有效总分')
-                overall['withheld_reason'] = ' / '.join(reasons)
-                return [*goal_rows, overall]
-
             for product, cases in sorted(products.items()):
                 suites = {}
                 for (suite, case_id, case_hash), case in cases.items():
                     suites.setdefault(suite, {})[case_id, case_hash] = case
                 for suite, members in sorted(suites.items(), key=lambda item: item[0] or ''):
-                    # Inside a mixed lineup, V6 cases are one component; the lineup carries the goals.
-                    if suite == PILOT_V6_SUITE and not (manifest or {}).get('label'):
-                        output.extend(pilot_v6_rows(product, suite, members))
-                    else:
-                        output.append(summarize(product, suite, members))
+                    output.append(summarize(product, suite, members))
                 versions = {(case_id, case_hash): case for (_, case_id, case_hash), case in cases.items()}
-                lineups = [manifest] if manifest else (unversioned_combined20_manifests(versions) if revision == 1 else [])
+                lineups = [manifest] if manifest else []
                 if not lineups:
                     continue
                 lineup = lineups[0]
@@ -752,12 +686,11 @@ def totals(folder, records):
     return output
 
 
+# Label of lineups exported before manifests named their own label.
 COMBINED20 = 'Combined20'
 TOTAL_DESCRIPTION = (
     '各评审包按对应的评分口径独立汇总。新口径下，同版本同题先平均有效复测，再按题等权换算为百分制。'
-    '题组内有同题不同版本时分别显示覆盖，并暂不发布题组总分。匹配全部冻结案例哈希时才计算 Combined20 的目标分和总分。'
-    'Pilot5 V6 先在五个方向内按题平均，再对方向等权平均；题目须与固定题单一致。'
-    'Hardest20 每个目标 4 题，匹配全部冻结案例哈希时发布五个目标行和总行。'
+    '题组内有同题不同版本时分别显示覆盖，并暂不发布题组总分。Hardest20 每个目标 4 题，匹配全部冻结案例哈希时才发布五个目标行和总行。'
     '修订版 1 起，未提交轮次在适用维度各计 1 分。修订版 2 起，同轮同维度并存不可判定与已知未满足项时暂停对应总分。'
     '适用维度应填未填记为缺评，某题无有效评分时暂不发布该行总分。复测覆盖为有效评分次数 / 导出作答次数。'
 )

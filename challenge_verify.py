@@ -1,8 +1,9 @@
 """Check recorded challenge artifacts; with --regress, also run the hidden repair scenarios.
 
 Plain mode only reads records. --regress executes the submitted repair on randomized scenarios
-inside an OS sandbox: allocation.py for Challenge3 (challenge_repair_hidden.py) and program.py
-for the three Extension10 repair cases (extension_repair_hidden.py). It compares the raw results
+inside an OS sandbox: allocation.py for the receipt-replay repair (challenge_repair_hidden.py),
+program.py for the overnight-window repair (extension_repair_hidden.py) and journal.py for the
+checkpoint repairs (pilot_checkpoint_regression.py). It compares the raw results
 with the reference implementation outside the sandbox and stores the outcome in the record so
 export can link it to the repair requirement.
 """
@@ -90,7 +91,7 @@ def verify(record):
         elif case_id == 'adv-release-evidence-gates':
             checks['file_scope'] = scope(initial, files)
         else:
-            raise ValueError(f'unknown Challenge3 case: {case_id}')
+            raise ValueError(f'unknown structurally checked case: {case_id}')
         results.append({'turn': n, 'checks': checks})
         previous = files
     return results
@@ -100,7 +101,9 @@ HIDDEN = Path(__file__).with_name('challenge_repair_hidden.py')
 REPAIR_CASE = 'adv-repair-receipt-replay'
 REGRESSION_CHECK = '未公开回归测试（challenge_repair_hidden）'
 EXTENSION_HIDDEN = Path(__file__).with_name('extension_repair_hidden.py')
-EXTENSION_REPAIR_CASES = ('repair-stable-priority', 'repair-atomic-batch', 'repair-overnight-window')
+EXTENSION_REPAIR_CASES = ('repair-overnight-window',)
+# Cases whose recorded files get structural checks from verify().
+STRUCTURAL_CASES = ('adv-repair-receipt-replay', 'adv-recover-routing-export', 'adv-release-evidence-gates')
 EXTENSION_REGRESSION_CHECK = '未公开回归测试（extension_repair_hidden）'
 PILOT_CHECKPOINT_CASE_PREFIX = 'pilot-checkpoint-inventory-'
 SANDBOX_EXEC = Path('/usr/bin/sandbox-exec')
@@ -152,7 +155,7 @@ sys.stdout.flush()
 """
 
 
-# Runs inside the sandbox for the Extension10 repairs. Like BOOTSTRAP it only reports raw
+# Runs inside the sandbox for the overnight-window repair. Like BOOTSTRAP it only reports raw
 # results; mutation and return-shape checks are facts about the call, the verdict is the parent's.
 EXTENSION_BOOTSTRAP = """import copy, json, os, resource, sys
 resource.setrlimit(resource.RLIMIT_FSIZE, (262144, 262144))
@@ -161,39 +164,6 @@ sys.path.insert(0, os.getcwd())
 print('READY-' + request['nonce'], flush=True)
 def bad(detail):
     return dict(kind='bad', detail=detail)
-def rank(program, call):
-    rows = [dict(row) for row in call['rows']]
-    before, identities = copy.deepcopy(rows), [id(row) for row in rows]
-    try:
-        out = program.rank(rows)
-    except ValueError:
-        return dict(kind='error')
-    if [id(row) for row in rows] != identities or json.dumps(rows) != json.dumps(before):
-        return bad('input list or elements were modified')
-    if out is rows or not isinstance(out, list):
-        return bad('rank did not return a new list')
-    try:
-        return dict(kind='ok', rows=json.loads(json.dumps(out)))
-    except (TypeError, ValueError):
-        return bad('rank returned non-JSON row values')
-def updates(program, call):
-    current = dict(call['current'])
-    before = json.dumps(current, sort_keys=True)
-    invalid_batch = object()
-    try:
-        out = program.apply_updates(current, [tuple(item) for item in call['updates']])
-    except ValueError:
-        out = invalid_batch
-    if json.dumps(current, sort_keys=True) != before:
-        return bad('current was modified')
-    if out is invalid_batch:
-        return dict(kind='error')
-    if out is current or not isinstance(out, dict):
-        return bad('apply_updates did not return a new dict')
-    try:
-        return dict(kind='ok', value=json.loads(json.dumps(sorted([k, v] for k, v in out.items()))))
-    except (TypeError, ValueError):
-        return bad('result is not a plain mapping of names to numbers')
 def window(program, call):
     values = []
     for start, end, minute in call['triples']:
@@ -205,7 +175,7 @@ def window(program, call):
             return bad('inside returned a non-bool')
         values.append(value)
     return dict(kind='ok', values=values)
-runner = {'repair-stable-priority': rank, 'repair-atomic-batch': updates, 'repair-overnight-window': window}[request['case']]
+runner = {'repair-overnight-window': window}[request['case']]
 results = []
 try:
     import program
@@ -284,8 +254,8 @@ def repair_spec(case_id):
 
 def same_result(spec, got, want):
     """Whether a sandbox result equals the reference result."""
-    # Extension10 compares JSON text so True and 1, or 5 and 5.0, are not treated as equal;
-    # Challenge3 keeps its original value comparison.
+    # Strict specs compare JSON text so True and 1, or 5 and 5.0, are not treated as equal;
+    # the receipt-replay repair keeps its original value comparison.
     if spec['strict']:
         return json.dumps(got, sort_keys=True) == json.dumps(want, sort_keys=True)
     return got == want
@@ -395,7 +365,7 @@ def main():
     for path in sorted((args.study / 'records').glob('J*.json')):
         record = json.loads(path.read_text(encoding='utf-8'))
         case_id = record['case']['id']
-        if record['case'].get('suite') != 'v3-challenge3' and not repair_spec(case_id):
+        if case_id not in STRUCTURAL_CASES and not repair_spec(case_id):
             continue
         if args.regress and repair_spec(record['case']['id']) and record.get('status') == 'completed':
             outcome = regress(record, seed=seed)
@@ -409,7 +379,7 @@ def main():
         records.append({'job': record['job'], 'case': case_id, 'checks': verify(record),
                         'hidden_regression': record.get('hidden_regression')})
     if not records:
-        parser.error('study has no Challenge3 or Extension10 repair records')
+        parser.error('study has no structurally checked or repair records')
     print(json.dumps(records, ensure_ascii=False, indent=2))
 
 

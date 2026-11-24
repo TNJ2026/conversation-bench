@@ -14,7 +14,7 @@ python3 -m unittest -q
 
 ## 会话质量测试 V3
 
-默认题库 `v3-combined20` 共 20 题、43 轮，五个测试目标各 4 题。可用 `--suite` 指定旧版或子题组。[题目分组](docs/combined20.md)
+唯一题库 `v3-hardest20` 共 20 题、57 轮，五个测试目标各 4 题，选自 Combined20 加难版、改写版和 Pilot5 V6 中最难的题。[题目与选题依据](docs/hardest20.md)
 
 原始材料、产物和干预证据按轮交给独立评审，分别评价事实准确性、指令遵守和实用性。[会话测试 V3](docs/conversation-evaluation-v3.md)
 
@@ -24,4 +24,4 @@ python3 -m unittest -q
 
 ## Codex CLI 批量运行
 
-`codexrun.py` 支持指定多个模型与推理强度，默认使用 Combined20，全部可顺序自动执行。先 `prepare` 冻结计划，再 `run` 批量调用；每题独立会话，同题逐轮恢复，保存原始事件与失败记录。见[使用说明与隔离边界](docs/codex-cli-batch.md)。CLI逻辑分离不等于严格保密隔离，也不代表桌面端测试。
+`codexrun.py` 支持指定多个模型与推理强度，默认使用 Hardest20，全部可顺序自动执行。先 `prepare` 冻结计划，再 `run` 批量调用；每题独立会话，同题逐轮恢复，保存原始事件与失败记录。见[使用说明与隔离边界](docs/codex-cli-batch.md)。CLI逻辑分离不等于严格保密隔离，也不代表桌面端测试。

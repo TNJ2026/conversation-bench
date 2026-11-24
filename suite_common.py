@@ -1,4 +1,4 @@
-"""Case construction and scoring metadata shared by the active V3 suites."""
+"""Case construction and scoring metadata for synthetic and hand-built V3 cases."""
 
 
 def evaluation(facts, requirements, anchors, allowed=()):

@@ -47,7 +47,7 @@ class RunnerTests(unittest.TestCase):
         patcher=patch.object(runner.tempfile,'mkdtemp',side_effect=lambda **kw:original(dir=self.root,**kw))
         patcher.start();self.addCleanup(patcher.stop)
 
-    def prepare(self,models=('model-a','model-b'),cases='adv-approved-picklist',timeout=3,catalog=None):
+    def prepare(self,models=('model-a','model-b'),cases='adv-authority-by-field',timeout=3,catalog=None):
         runner.prepare(Namespace(model=list(models),effort='high',suite=study.DEFAULT_SUITE,cases=cases,repeat=1,timeout=timeout,codex=str(self.bin),output=str(self.output)), catalog=catalog)
 
     def calls(self):
@@ -154,7 +154,7 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):runner.export(self.output)
 
     def test_wrong_resume_thread_stops_case(self):
-        self.prepare(models=['wrongthread'],cases='adv-approved-picklist');runner.execute(self.output)
+        self.prepare(models=['wrongthread'],cases='adv-authority-by-field');runner.execute(self.output)
         self.assertEqual(len(self.calls()),2)
         r=runner.records_for(self.output)[1][0]
         self.assertEqual(r['status'],'failed');self.assertIn('不同会话',r['error'])

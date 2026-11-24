@@ -81,8 +81,10 @@ class ClaudeRunnerTests(unittest.TestCase):
     def test_isolation_flags_session_resume_and_clean_env(self):
         self.prepare()
         self.assertTrue(self.run_plan())
-        first, second = self.calls()
-        for call in (first, second):
+        calls = self.calls()
+        self.assertEqual(len(calls), 3)  # adv-approved-picklist has three turns
+        first, second = calls[:2]
+        for call in calls:
             for flag in ('--safe-mode', '--strict-mcp-config', '--disable-slash-commands'):
                 self.assertIn(flag, call['args'])
             self.assertEqual(call['args'][call['args'].index('--setting-sources')+1], 'project')
@@ -143,7 +145,7 @@ class ClaudeRunnerTests(unittest.TestCase):
         self.assertEqual(study.load(self.output/'plan.json')['allowed_tools'], '')
 
     def test_delete_case_allows_only_the_listed_rm_rules(self):
-        self.prepare(cases='guard-confirm-supersede', suite='v3-guard4')
+        self.prepare(cases='guard-confirm-supersede')
         allowed = study.load(self.output/'plan.json')['allowed_tools']
         self.assertEqual(allowed, 'Bash(rm report-*),Bash(rm -f report-*)')
         self.assertNotIn('python3', allowed)
