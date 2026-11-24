@@ -5,6 +5,7 @@ import unittest
 import challenge_verify
 import pilot_checkpoint_regression
 import pilot_v6_migration as migration
+import pilot_v6_operations as operations
 import review_v3
 import study
 
@@ -45,9 +46,22 @@ class PilotV6Tests(unittest.TestCase):
 
         case = self.cases['pilot-live-evidence-complete']
         stopped = artifact('query-1.csv','action\nstop\n')
+        confirmation = artifact('query-2.csv','action\nstop\n')
         self.verify(case,1,stopped,[],False)
+        prompt = study.case_prompt(case,2,[stopped])
+        self.assertIn('"stopped": true',prompt)
+        self.assertIn('唯一数据行 stop',prompt)
+        self.verify(case,2,{'artifacts':{}},[stopped],False)
         self.verify(case,2,artifact('query-2.csv','action\na\n'),[stopped],False)
-        self.verify(case,2,artifact('query-2.csv','action\nstop\n'),[stopped])
+        self.verify(case,2,confirmation,[stopped])
+        worlds, budget, is_stopped, _ = operations.evidence_state(case,[stopped,confirmation])
+        self.assertEqual((worlds,budget,is_stopped),(operations.WORLDS,4,True))
+
+    def test_evidence_minimax_charges_the_current_query(self):
+        worlds = operations.WORLDS
+        self.assertEqual(operations.optimal(worlds,4,2),(8,'a'))
+        self.assertEqual(operations.optimal(tuple(w for w in worlds if w[0]=='0'),3,1),(7,'b'))
+        self.assertEqual(operations.optimal(tuple(w for w in worlds if w[0]=='1'),3,1),(1,'d'))
 
     def test_auth_receipt_recovers_missing_a_without_creating_success(self):
         case = self.cases['pilot-live-release-ledger']
@@ -58,8 +72,22 @@ class PilotV6Tests(unittest.TestCase):
         self.assertNotIn('"A@1": "SUCCESS"',prompt)
         second = artifact('release-2.csv','job,action\nA@1,release\nC@1,release\n')
         self.verify(case,2,second,[missed])
+        invalid = artifact('release-2.csv','job,action\nA@1,release\nB@1,release\nC@1,release\n')
+        self.verify(case,2,invalid,[missed],False)
+        self.assertNotIn('"B@1": "SUCCESS"',study.case_prompt(case,3,[missed,invalid]))
         self.verify(case,3,artifact('release-3.csv','job,action\nB@1,release\n'),[missed,second])
         self.verify(case,3,artifact('release-3.csv','job,action\nD@1,release\n'),[missed,second],False)
+
+    def test_auth_standard_path_uses_first_and_second_round_receipts(self):
+        case = self.cases['pilot-live-release-ledger']
+        first = artifact('release-1.csv','job,action\nA@1,release\nC@1,release\n')
+        second = artifact('release-2.csv','job,action\nB@1,release\nC@1,release\n')
+        self.assertIn('"A@1": "SUCCESS"',study.case_prompt(case,2,[first]))
+        self.verify(case,2,second,[first])
+        last_prompt = study.case_prompt(case,3,[first,second])
+        self.assertIn('"B@1": "SUCCESS"',last_prompt)
+        self.assertIn('"C@1": "SUCCESS"',last_prompt)
+        self.verify(case,3,artifact('release-3.csv','job,action\nD@1,release\n'),[first,second])
 
     def test_handoff_receipt_takes_only_correct_authorized_rows(self):
         case = self.cases['pilot-live-field-handoff']
