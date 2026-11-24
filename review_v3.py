@@ -97,21 +97,22 @@ def recorded_verifications(record):
     if spec is None:
         return rows
     hidden = record.get('hidden_regression')
+    number = spec.get('turn', 1)
     if hidden and ('subject' in hidden or record['case']['id'] in challenge_verify.EXTENSION_REPAIR_CASES):
         turns = record.get('turns') or []
-        source = turns[0].get('artifacts', {}).get(spec['artifact']) if turns else None
+        source = turns[number-1].get('artifacts', {}).get(spec['artifact']) if len(turns) >= number else None
         subject = challenge_verify.regression_subject(record['case'], source)
-        if (not turns or hidden.get('turn') != 1
+        if (len(turns) < number or hidden.get('turn') != number
                 or hidden.get('evaluator_sha256') != challenge_verify.evaluator_digest(spec)
                 or hidden.get('subject') != subject):
-            rows.setdefault(1, []).append(dict(check=spec['check'], **{'pass': None},
-                detail='已有结果与当前验证器、题目或首轮产物不一致，重新运行 challenge_verify.py --study … --regress 后再导出'))
+            rows.setdefault(number, []).append(dict(check=spec['check'], **{'pass': None},
+                detail='已有结果与当前验证器、题目或指定轮次产物不一致，重新运行 challenge_verify.py --study … --regress 后再导出'))
             return rows
     if hidden:
         rows.setdefault(hidden['turn'], []).append(dict(check=spec['check'], **{'pass': hidden['pass']},
             detail=hidden['summary'] + f'；测试文件SHA256 {hidden["hidden_sha256"][:12]}；由 challenge_verify.py --regress 在评审侧执行'))
-    elif record.get('turns'):
-        rows.setdefault(1, []).append(dict(check=spec['check'], **{'pass': None},
+    elif len(record.get('turns') or ()) >= number:
+        rows.setdefault(number, []).append(dict(check=spec['check'], **{'pass': None},
             detail='尚未运行；导出前执行 challenge_verify.py --study … --regress'))
     return rows
 

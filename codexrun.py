@@ -242,6 +242,7 @@ def turn_checks(case, spec, answer, earlier, artifacts, files, initial, limits):
             add(name+'保持不变',bool(before and before==after),'与首轮section原始HTML比较')
     previous = earlier[-1]['files'] if earlier else initial
     result.extend(study.artifact_checks(spec,files,previous,artifacts,limits))
+    result.extend(study.case_specific_checks(case,len(earlier)+1,artifacts,earlier,limits))
     for row in result:
         if 'pass_' in row: row['pass']=row.pop('pass_')
     return result
@@ -286,7 +287,8 @@ def execute(folder, backend=None):
                 record['initial_files']=snapshot(workspace, source=case.get('snapshot_source', False))[0];study.save(rp,record)
                 for number,spec in enumerate(case['turns'],1):
                     raw=folder/'raw'/job['id']/f'turn-{number}'
-                    result=invoke(backend.command(plan,arm,record['thread_id']),spec['prompt'],workspace,raw,plan['timeout'],
+                    prompt=study.case_prompt(case,number,record['turns'])
+                    result=invoke(backend.command(plan,arm,record['thread_id']),prompt,workspace,raw,plan['timeout'],
                                   parse=backend.parse_events,env=backend.child_env())
                     thread=result['thread'] or record['thread_id']
                     thread_error = None
@@ -296,7 +298,7 @@ def execute(folder, backend=None):
                         thread_error = 'CLI返回无效会话ID'
                     if not thread_error: record['thread_id']=thread
                     files,artifacts,limits=snapshot(workspace, case.get('snapshot_artifacts', ()), source=case.get('snapshot_source', False))
-                    turn=dict(number=number,prompt=spec['prompt'],answer=result['answer'],files=files,artifacts=artifacts,
+                    turn=dict(number=number,prompt=prompt,answer=result['answer'],files=files,artifacts=artifacts,
                               snapshot_limits=limits,execution_evidence=result['execution_evidence'],usage=result['usage'],
                               notes='快照限制：'+str(limits) if limits else '',
                               metrics={'elapsed':result['elapsed']},interruption_observed=False,

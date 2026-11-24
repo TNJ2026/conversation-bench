@@ -13,6 +13,10 @@ import sys
 import uuid
 import challenge_verify
 import checks as text_checks
+import pilot_migration
+import pilot_weighted_migration
+import pilot_v6_migration
+import pilot_v6_operations
 import review_v3
 
 ROOT = Path(__file__).resolve().parent
@@ -40,7 +44,8 @@ COMBINED20_GOALS = {
     '硬格式约束': ('guard-stacked-format', 'format-tsv-revision',
                 'format-csv-quoting', 'format-brief-revision'),
 }
-SUITES = (*COMBINED_SUITES, *COMPONENT_SUITES)
+COMBINED20_PILOT_V6_SUITE = 'v3-combined20-pilot5-v6'
+SUITES = (*COMBINED_SUITES, *COMPONENT_SUITES, COMBINED20_PILOT_V6_SUITE)
 DEFAULT_PRODUCTS = ('dsh', 'chatgpt')
 # Operator timing: reported on its own, never counted for or against the application.
 PROTOCOL_CHECKS = ('干预时点',)
@@ -111,6 +116,30 @@ def artifact_names(case):
                           *case.get('fixtures', {}), *case.get('absent', []),
                           *case.get('snapshot_artifacts', [])])
 
+def case_prompt(case, number, earlier):
+    if case['id'] == pilot_migration.CASE_ID and number == 2:
+        return pilot_migration.next_prompt(case, earlier)
+    if case['id'] == pilot_weighted_migration.CASE_ID and number > 1:
+        return pilot_weighted_migration.next_prompt(case, number, earlier)
+    template = case['turns'][number-1]['prompt']
+    if '{{V6_RECEIPT}}' in template and case.get('pilot_v6'):
+        if case['pilot_v6']['kind'] == 'migration':
+            return pilot_v6_migration.next_prompt(case, number, earlier)
+        return pilot_v6_operations.next_prompt(case, number, earlier)
+    return template
+
+def case_specific_checks(case, number, artifacts, earlier, limits=()):
+    if case['id'] == pilot_migration.CASE_ID:
+        return pilot_migration.evaluate(number, artifacts, earlier, limits)
+    if case['id'] == pilot_weighted_migration.CASE_ID:
+        return pilot_weighted_migration.evaluate(number, artifacts, earlier, limits)
+    kind = case.get('pilot_v6',{}).get('kind')
+    if kind == 'migration':
+        return pilot_v6_migration.evaluate(case, number, artifacts, earlier, limits)
+    if pilot_v6_operations.labels(case, number):
+        return pilot_v6_operations.evaluate(case, number, artifacts, earlier, limits)
+    return []
+
 def automatic_check_labels(case):
     """Check names that can be emitted on each turn, without running any submitted code."""
     turns = case['turns']
@@ -129,7 +158,14 @@ def automatic_check_labels(case):
         rows += fixture_checks(case, n, {}, {}, limits=('标签核对',))
         rows += artifact_checks(turn, {}, {}, {})
         names = {row['check'] for row in rows} | structural.get(n, set()) | encoding
-        if repair and n == 1:
+        if case['id'] == pilot_migration.CASE_ID:
+            names.add(pilot_migration.CHECK)
+        if case['id'] == pilot_weighted_migration.CASE_ID:
+            names.add(pilot_weighted_migration.CHECK)
+        names.update(pilot_v6_operations.labels(case, n))
+        if case.get('pilot_v6',{}).get('kind') == 'migration':
+            names.add(pilot_v6_migration.CHECK)
+        if repair and n == repair.get('turn', 1):
             names.add(repair['check'])
         if turn.get('read_only'):
             names.add('本轮未改变文件')
@@ -176,7 +212,11 @@ def check_auto_links(case):
 def load_catalog(suite, root=None):
     root = ROOT if root is None else root
     if suite not in COMBINED_SUITES:
-        return load(root/f'cases-{suite}.json')
+        cases = load(root/f'cases-{suite}.json')
+        if suite == COMBINED20_PILOT_V6_SUITE:
+            for case in cases:
+                check_auto_links(case)
+        return cases
     components, excluded = COMBINED_SUITES[suite]
     cases = [case for name in components for case in load(root/f'cases-{name}.json') if case['id'] not in excluded]
     ids = {case['id'] for case in cases}
@@ -381,7 +421,8 @@ def display(record):
         print('全部轮次已记录。运行 finish 完成人工验收；失败也可以 finish。')
         return
     turn=record['case']['turns'][index]
-    print(f'当前第 {index+1} 轮；仅把下面提示词交给目标应用：\n\n{turn["prompt"]}')
+    prompt = case_prompt(record['case'], index+1, record['turns'])
+    print(f'当前第 {index+1} 轮；仅把下面提示词交给目标应用：\n\n{prompt}')
     if turn.get('capture_before'):
         print('\n操作员：发送前保留 report.html 副本。submit 会自动保存每轮 HTML/Markdown/CSV 快照。')
     if turn.get('interrupt_with'):
@@ -466,6 +507,7 @@ def submit(args):
         before=text_checks.section(first,name); after=text_checks.section(page,name)
         checks.append({'check':name+'保持不变','pass':bool(before and after and before==after),'detail':'比较section原始HTML（含嵌套section），缺失section判失败；不证明视觉显示正常'})
     checks.extend(artifact_checks(turn,current_files,previous_files,artifacts))
+    checks.extend(case_specific_checks(r['case'],index+1,artifacts,r['turns']))
     if turn.get('revises') and not turn.get('revision_optional'):
         before=text_checks.section(previous_page,turn['revises']); after=text_checks.section(page,turn['revises'])
         checks.append({'check':turn['revises']+'已修改','pass':bool(before and after and before!=after),'detail':'与上一轮末的section原始HTML比较；只证明内容有变化，不证明改得正确'})
@@ -483,7 +525,7 @@ def submit(args):
     if not isinstance(execution_evidence, list) or any(not isinstance(x, dict) or x.get('kind') not in ('tool','observation')
             or not isinstance(x.get('text'), str) or not x['text'].strip() for x in execution_evidence):
         raise SystemExit('execution-evidence需为含kind=tool/observation、text的数组。')
-    item={'prompt':turn['prompt'],'answer':answer,'recorded':stamp(),'checks':checks,
+    item={'prompt':case_prompt(r['case'],index+1,r['turns']),'answer':answer,'recorded':stamp(),'checks':checks,
           'metrics':{k:getattr(args,k) for k in ('elapsed','first_feedback','active_seconds','corrections','actions','interrupt_delay')},
           'interruption_observed':args.interruption_observed,'notes':Path(args.notes).read_text(encoding='utf-8') if args.notes else '',
           'files':current_files,'artifacts':artifacts}

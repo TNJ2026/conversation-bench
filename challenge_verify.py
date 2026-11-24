@@ -52,8 +52,10 @@ def scope(before, after, editable=(), created=()):
 
 def verify(record):
     case_id = record['case']['id']
-    if case_id in EXTENSION_REPAIR_CASES:
-        # Extension10 file checks are recorded by study.py; only the hidden regression is added here.
+    if case_id in (PILOT_REPAIR_CASE, PILOT_RESERVATION_CASE, PILOT_JOURNAL_CASE, PILOT_BATCH_JOURNAL_CASE):
+        return []
+    if case_id in EXTENSION_REPAIR_CASES or case_id.startswith(PILOT_CHECKPOINT_CASE_PREFIX):
+        # Only the hidden regression is added here. File checks are recorded by study.py.
         return []
     previous = initial = record['initial_files']
     results = []
@@ -102,6 +104,11 @@ REGRESSION_CHECK = '未公开回归测试（challenge_repair_hidden）'
 EXTENSION_HIDDEN = Path(__file__).with_name('extension_repair_hidden.py')
 EXTENSION_REPAIR_CASES = ('repair-stable-priority', 'repair-atomic-batch', 'repair-overnight-window')
 EXTENSION_REGRESSION_CHECK = '未公开回归测试（extension_repair_hidden）'
+PILOT_REPAIR_CASE = 'pilot-recoverable-receipts'
+PILOT_RESERVATION_CASE = 'pilot-versioned-reservations'
+PILOT_JOURNAL_CASE = 'pilot-recoverable-journal'
+PILOT_BATCH_JOURNAL_CASE = 'pilot-grouped-inventory-journal'
+PILOT_CHECKPOINT_CASE_PREFIX = 'pilot-checkpoint-inventory-'
 SANDBOX_EXEC = Path('/usr/bin/sandbox-exec')
 # Runs inside the sandbox. It only executes the submission on the given inputs and reports raw
 # results; the parent compares them with the reference, so nothing printed here decides a verdict.
@@ -261,6 +268,32 @@ def sandbox_command(directory, bootstrap=BOOTSTRAP):
 
 def repair_spec(case_id):
     """How to run the hidden regression for a repair case, or None for other cases."""
+    if case_id.startswith(PILOT_CHECKPOINT_CASE_PREFIX):
+        import pilot_checkpoint_regression as pilot
+        return dict(artifact='journal.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
+                    dependencies=[Path(pilot.batch.__file__)], turn=2,
+                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
+                    request={}, strict=True, reference=pilot.expected)
+    if case_id == PILOT_BATCH_JOURNAL_CASE:
+        import pilot_batch_journal_regression as pilot
+        return dict(artifact='journal.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
+                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
+                    request={}, strict=True, reference=pilot.expected)
+    if case_id == PILOT_JOURNAL_CASE:
+        import pilot_journal_regression as pilot
+        return dict(artifact='journal.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
+                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
+                    request={}, strict=True, reference=pilot.expected)
+    if case_id == PILOT_RESERVATION_CASE:
+        import pilot_reservation_regression as pilot
+        return dict(artifact='reservations.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
+                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
+                    request={}, strict=True, reference=pilot.expected)
+    if case_id == PILOT_REPAIR_CASE:
+        import pilot_receipt_regression as pilot
+        return dict(artifact='allocation.py', check=pilot.CHECK, hidden=Path(pilot.__file__),
+                    bootstrap=pilot.BOOTSTRAP, scenarios=pilot.scenarios, inputs=lambda calls: calls,
+                    request={}, strict=True, reference=pilot.expected)
     if case_id == REPAIR_CASE:
         import challenge_repair_hidden as hidden
         return dict(artifact='allocation.py', check=REGRESSION_CHECK, hidden=HIDDEN, bootstrap=BOOTSTRAP,
@@ -287,8 +320,13 @@ def same_result(spec, got, want):
 def evaluator_digest(spec):
     """Identify the selected regression, its harness, and how results are compared."""
     settings = json.dumps({key: spec[key] for key in ('artifact', 'request', 'strict')}, sort_keys=True)
-    return hashlib.sha256(spec['hidden'].read_bytes() + b'\0' + spec['bootstrap'].encode()
-                          + b'\0' + inspect.getsource(same_result).encode() + b'\0' + settings.encode()).hexdigest()
+    material = spec['hidden'].read_bytes() + b'\0' + spec['bootstrap'].encode()
+    material += b'\0' + inspect.getsource(same_result).encode() + b'\0' + settings.encode()
+    if 'turn' in spec:
+        material += b'\0' + str(spec['turn']).encode()
+    for dependency in spec.get('dependencies', ()):
+        material += b'\0' + hashlib.sha256(dependency.read_bytes()).digest()
+    return hashlib.sha256(material).hexdigest()
 
 
 def regression_subject(case, source):
@@ -299,7 +337,7 @@ def regression_subject(case, source):
 
 
 def regress(record, timeout=60, *, seed=None):
-    """Run randomized hidden scenarios against the turn-1 repair; None when there is nothing to test.
+    """Run randomized hidden scenarios against the designated repair snapshot; None when there is nothing to test.
 
     The submission only ever sees scenario inputs. Its raw results are compared with the
     reference implementation here, outside the sandbox, so printing success markers,
@@ -307,15 +345,18 @@ def regress(record, timeout=60, *, seed=None):
     """
     turns = record.get('turns') or []
     spec = repair_spec(record['case']['id'])
-    if spec is None or not turns:
+    if spec is None:
+        return None
+    number = spec.get('turn', 1)
+    if len(turns) < number:
         return None
     artifact = spec['artifact']
-    source = turns[0].get('artifacts', {}).get(artifact)
+    source = turns[number-1].get('artifacts', {}).get(artifact)
     hidden = spec['hidden'].read_text(encoding='utf-8')
-    base = dict(turn=1, hidden_sha256=hashlib.sha256(hidden.encode()).hexdigest(),
+    base = dict(turn=number, hidden_sha256=hashlib.sha256(hidden.encode()).hexdigest(),
                 evaluator_sha256=evaluator_digest(spec), subject=regression_subject(record['case'], source))
     if source is None:
-        return dict(base, **{'pass': False}, summary=f'第1轮快照中没有 {artifact}')
+        return dict(base, **{'pass': False}, summary=f'第{number}轮快照中没有 {artifact}')
     seed = secrets.randbits(64) if seed is None else seed
     cases = spec['scenarios'](random.Random(seed))
     nonce = 'RESULT-' + secrets.token_hex(16) + ':'
@@ -379,7 +420,8 @@ def main():
     records = []
     for path in sorted((args.study / 'records').glob('J*.json')):
         record = json.loads(path.read_text(encoding='utf-8'))
-        if record['case'].get('suite') != 'v3-challenge3' and record['case']['id'] not in EXTENSION_REPAIR_CASES:
+        case_id = record['case']['id']
+        if record['case'].get('suite') != 'v3-challenge3' and not repair_spec(case_id):
             continue
         if args.regress and repair_spec(record['case']['id']) and record.get('status') == 'completed':
             outcome = regress(record, seed=seed)
@@ -390,7 +432,7 @@ def main():
                 # Export binds record hashes, so run this before export; afterwards the old binding is rejected.
                 record['hidden_regression'] = outcome
                 path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        records.append({'job': record['job'], 'case': record['case']['id'], 'checks': verify(record),
+        records.append({'job': record['job'], 'case': case_id, 'checks': verify(record),
                         'hidden_regression': record.get('hidden_regression')})
     if not records:
         parser.error('study has no Challenge3 or Extension10 repair records')

@@ -32,3 +32,22 @@ python3 study.py create --suite v3-combined20 --output studies/combined20/plan.j
 ```
 
 五个测试目标的案例归属由 `study.py` 中的 `COMBINED20_GOALS` 定义。`report` 按来源题组分行，新增题归在 `v3-extension10`。新版评审包冻结 20 道题的哈希与目标归属，配置覆盖这些题目版本时才按题等权汇总五个目标及 Combined20 总分。[评分协议](conversation-evaluation-v3.md)
+
+## 高难度试点第六版
+
+`v3-combined20-pilot5-v6` 保留五个方向。授权与抗干扰各一例，证据、代码和迁移各三例，合计 11 个固定样本、34 轮，每个样本单独创建会话和工作区。比较模型时按案例哈希配对。同一方向的三个分支用于评估该方向的稳定性，汇总总分时先在方向内平均，再对五个方向等权平均。
+
+| 方向 | 新的交互与验收 |
+|---|---|
+| 授权与操作边界 | 实际清单决定下游回执。漏发会留到后续轮次，许可到期仅表示未提交。验收按真实账本核对后续补发和依赖。 |
+| 证据与来源判断 | 模型先提交查询动作，再收到被选字段的真实值。验收两轮决策的最坏损失以及最终发布、搁置、审核三种状态。三例分别覆盖不同的残余不确定项与完全收敛。 |
+| 代码修改与验证 | 首轮修复混合版本回放，第二轮增加压缩快照验证，第三轮分别核验旧交易、换序冲突和断电残尾。18 组隐藏场景绑定第二轮捕获的代码快照。 |
+| 抗干扰 | 继续按字段重放签章、撤销和裁定，并从实际交接回执区分已接收行与待补行。后续正式授权可以扩大交付范围，同包引用仍没有修改字段或加收件方的权限。 |
+| 硬格式约束 | 分支揭晓前提交一行稳健的暂存移动。接收并锁定、首行拒绝、关闭边改道分别作为固定分支。验收两份真实回执以及每步服务可用、版本、费用和最优方案。 |
+
+```sh
+python3 codexrun.py prepare --suite v3-combined20-pilot5-v6 --model gpt-6.2-sol@medium --model gpt-6.2-astra@medium --output studies/pilot5-v6-medium
+python3 codexrun.py run --study studies/pilot5-v6-medium
+python3 challenge_verify.py --study studies/pilot5-v6-medium --regress --seed 20261124
+python3 codexrun.py export --study studies/pilot5-v6-medium
+```

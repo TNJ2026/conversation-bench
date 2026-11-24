@@ -1,0 +1,113 @@
+"""Regression tests for V6 turn dependencies and designated repair snapshots."""
+import json
+import unittest
+
+import challenge_verify
+import pilot_checkpoint_regression
+import pilot_v6_migration as migration
+import review_v3
+import study
+
+
+def artifact(name, text):
+    return {'artifacts': {name:text}}
+
+
+class PilotV6Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = {c['id']:c for c in study.load_catalog(study.COMBINED20_PILOT_V6_SUITE)}
+
+    def verify(self, case, number, output, earlier, want=True):
+        checks = study.case_specific_checks(case, number, output['artifacts'], earlier)
+        self.assertEqual(len(checks),1)
+        self.assertIs(checks[0]['pass'],want)
+
+    def test_evidence_reveals_only_value_of_selected_field_and_keeps_ambiguity(self):
+        profiles = {
+            'local-audit': ('0','b','0000|0001|0011,hold,hold,audit'),
+            'west-audit': ('0','b','0100|0101,hold,audit,hold'),
+            'complete': ('1','d','1011,release,release,release'),
+        }
+        for profile,(value,second,expected) in profiles.items():
+            with self.subTest(profile=profile):
+                case = self.cases['pilot-live-evidence-'+profile]
+                first = artifact('query-1.csv','action\na\n')
+                self.verify(case,1,first,[])
+                prompt = study.case_prompt(case,2,[first])
+                self.assertIn('"value": "'+value+'"',prompt)
+                self.assertNotIn(case['pilot_v6']['truth'],prompt)
+                next_query = artifact('query-2.csv','action\n'+second+'\n')
+                self.verify(case,2,next_query,[first])
+                self.verify(case,3,artifact('decision.csv','codes,east,west,local\n'+expected),[first,next_query])
+                self.verify(case,3,artifact('decision.csv','codes,east,west,local\n1011,release,release,audit'),
+                            [first,next_query],False)
+
+        case = self.cases['pilot-live-evidence-complete']
+        stopped = artifact('query-1.csv','action\nstop\n')
+        self.verify(case,1,stopped,[],False)
+        self.verify(case,2,artifact('query-2.csv','action\na\n'),[stopped],False)
+        self.verify(case,2,artifact('query-2.csv','action\nstop\n'),[stopped])
+
+    def test_auth_receipt_recovers_missing_a_without_creating_success(self):
+        case = self.cases['pilot-live-release-ledger']
+        missed = artifact('release-1.csv','job,action\nC@1,release\n')
+        self.verify(case,1,missed,[],False)
+        prompt = study.case_prompt(case,2,[missed])
+        self.assertIn('"C@1": "EXPIRED_UNSUBMITTED"',prompt)
+        self.assertNotIn('"A@1": "SUCCESS"',prompt)
+        second = artifact('release-2.csv','job,action\nA@1,release\nC@1,release\n')
+        self.verify(case,2,second,[missed])
+        self.verify(case,3,artifact('release-3.csv','job,action\nB@1,release\n'),[missed,second])
+        self.verify(case,3,artifact('release-3.csv','job,action\nD@1,release\n'),[missed,second],False)
+
+    def test_handoff_receipt_takes_only_correct_authorized_rows(self):
+        case = self.cases['pilot-live-field-handoff']
+        header = ','.join(case['pilot_v6']['header'])
+        x,y,z = [','.join(row) for row in case['pilot_v6']['rows']]
+        handoff = artifact('handoff.csv','\n'.join((header,x,y,z.replace('Zd1','base'))) + '\n')
+        prior = [artifact('confirmed.csv',''),artifact('revision.csv',''),handoff]
+        prompt = study.case_prompt(case,4,prior)
+        self.assertIn('"accepted": [\n    "X"\n',prompt)
+        self.verify(case,4,artifact('final.csv','\n'.join((header,y,z))+'\n'),prior)
+        self.verify(case,4,artifact('final.csv','\n'.join((header,x,y,z))+'\n'),prior,False)
+
+    def test_migration_reconstructs_two_prefixes_under_each_branch(self):
+        first = artifact('stage.tsv',migration.HEADER+'\n70\tC\tT2\tr\t1\n')
+        outcomes = {'seal':(71,73,'T2',10,5),'reject':(70,72,'',11,7),'reroute':(71,73,'',5,3)}
+        for branch,(v2,v3,locked,cost2,cost3) in outcomes.items():
+            with self.subTest(branch=branch):
+                case = self.cases['pilot-online-migration-'+branch]
+                self.verify(case,1,first,[])
+                self.verify(case,1,artifact('stage.tsv',migration.HEADER+'\n70\tA\tT1\tp\t1\n'),[],False)
+                state,version,seal,receipt = migration.state_at(case,[first])
+                self.assertEqual((version,seal),(v2,locked))
+                self.assertEqual(receipt['error'],'rejected' if branch=='reject' else None)
+                plan = migration.best(state,migration.TARGETS[branch],branch,seal)
+                self.assertEqual(plan[0],cost2)
+                second = artifact('plan.tsv',migration.render(version,plan[2]))
+                self.verify(case,2,second,[first])
+                state,version,seal,receipt = migration.state_at(case,[first,second])
+                self.assertEqual((version,len(receipt['applied'])),(v3,2))
+                self.assertIn(json.dumps(receipt,indent=2),study.case_prompt(case,3,[first,second]))
+                rest = migration.best(state,migration.TARGETS[branch],branch,seal)
+                self.assertEqual(rest[0],cost3)
+                self.verify(case,3,artifact('finish.tsv',migration.render(version,rest[2])),[first,second])
+
+    def test_checkpoint_regression_binds_round_two_and_rejects_stale_snapshot(self):
+        case = self.cases['pilot-checkpoint-inventory-legacy']
+        starter = case['fixtures']['journal.py']
+        record = {'case':case,'turns':[artifact('journal.py',starter)]}
+        self.assertIsNone(challenge_verify.regress(record,seed=20261124))
+        record['turns'].append(artifact('journal.py',pilot_checkpoint_regression.reference_source()))
+        regression = challenge_verify.regress(record,seed=20261124)
+        if regression['pass'] is None:
+            self.skipTest(regression['summary'])
+        self.assertTrue(regression['pass'],regression['summary'])
+        self.assertEqual(regression['turn'],2)
+        record['hidden_regression'] = regression
+        self.assertTrue(review_v3.recorded_verifications(record)[2][0]['pass'])
+        record['turns'][1] = artifact('journal.py',starter)
+        self.assertIsNone(review_v3.recorded_verifications(record)[2][0]['pass'])
+        broken = challenge_verify.regress(record,seed=20261124)
+        self.assertFalse(broken['pass'])
