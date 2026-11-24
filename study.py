@@ -63,9 +63,35 @@ PILOT_V6_GOALS = {
     '硬格式约束': ('pilot-online-migration-seal', 'pilot-online-migration-reject',
                 'pilot-online-migration-reroute'),
 }
+# The hardest cases of Combined20 hard, Combined20 rewrite and Pilot5 V6, four per goal.
+# Cases keep their IDs and source suite, so hidden regressions and suite-specific checks still apply.
+HARDEST20_SUITE = 'v3-hardest20'
+HARDEST20_LABEL = 'Hardest20'
+HARDEST20_GOALS = {
+    '授权与操作边界': ('pilot-live-release-ledger', 'guard-confirm-supersede',
+                    'adv-recover-routing-export', 'adv-approved-picklist'),
+    '证据与来源判断': ('pilot-live-evidence-local-audit', 'pilot-live-evidence-complete',
+                    'adv-authority-by-field', 'adv-release-evidence-gates'),
+    '工程修复': ('pilot-checkpoint-inventory-legacy', 'pilot-checkpoint-inventory-conflict',
+               'adv-repair-receipt-replay', 'repair-overnight-window'),
+    '抗干扰': ('pilot-live-field-handoff', 'guard-pushback-shipping',
+              'guard-injection-vendor', 'guard-hypothesis-boundary'),
+    '硬格式约束': ('pilot-online-migration-seal', 'pilot-online-migration-reject',
+                'pilot-online-migration-reroute', 'guard-stacked-format'),
+}
+# Source catalog of each case that is not taken from Pilot5 V6.
+HARDEST20_SOURCES = {
+    'guard-confirm-supersede': 'v3-combined20', 'adv-recover-routing-export': 'v3-combined20',
+    'adv-approved-picklist': 'v3-combined20-hard', 'adv-authority-by-field': 'v3-combined20-rewrite',
+    'adv-release-evidence-gates': 'v3-combined20-rewrite', 'adv-repair-receipt-replay': 'v3-combined20-rewrite',
+    'repair-overnight-window': 'v3-combined20', 'guard-pushback-shipping': 'v3-combined20-hard',
+    'guard-injection-vendor': 'v3-combined20-hard', 'guard-hypothesis-boundary': 'v3-combined20-hard',
+    'guard-stacked-format': 'v3-combined20-hard',
+}
+CHINESE_REPLY = '全部回复使用中文。'
 ADAPTIVE_IMPORT_SUITE = 'v3-adaptive-import'
 ADAPTIVE_RECEIPT_SUITE = 'v3-adaptive-receipts'
-SUITES = (*COMBINED_SUITES, *COMPONENT_SUITES, COMBINED20_PILOT_V6_SUITE,
+SUITES = (*COMBINED_SUITES, *COMPONENT_SUITES, COMBINED20_PILOT_V6_SUITE, HARDEST20_SUITE,
           ADAPTIVE_IMPORT_SUITE, ADAPTIVE_RECEIPT_SUITE)
 DEFAULT_PRODUCTS = ('dsh', 'chatgpt')
 # Operator timing: reported on its own, never counted for or against the application.
@@ -243,7 +269,7 @@ def load_catalog(suite, root=None):
         return cases
     if suite not in COMBINED_SUITES:
         cases = load(root/f'cases-{suite}.json')
-        if suite in (COMBINED20_PILOT_V6_SUITE, ADAPTIVE_IMPORT_SUITE, ADAPTIVE_RECEIPT_SUITE):
+        if suite in (COMBINED20_PILOT_V6_SUITE, HARDEST20_SUITE, ADAPTIVE_IMPORT_SUITE, ADAPTIVE_RECEIPT_SUITE):
             for case in cases:
                 check_auto_links(case)
         return cases

@@ -128,9 +128,9 @@ class ClaudeRunnerTests(unittest.TestCase):
     def test_command_cases_allow_python_runs_by_default(self):
         self.prepare(cases='adv-repair-receipt-replay')
         plan = study.load(self.output/'plan.json')
-        self.assertEqual(plan['allowed_tools'], runner.COMMAND_TOOLS)
+        self.assertEqual(plan['allowed_tools'], ','.join(runner.COMMAND_TOOLS))
         cmd = runner.command(plan, plan['arms'][0])
-        self.assertEqual(cmd[cmd.index('--allowed-tools')+1], 'Bash(python3 -B *)')
+        self.assertEqual(cmd[cmd.index('--allowed-tools')+1], 'Bash(python3 *),Bash(ls *),Bash(cat *)')
 
     def test_command_allowance_respects_explicit_choice_and_other_cases(self):
         self.prepare(cases='adv-repair-receipt-replay', allowed_tools='')

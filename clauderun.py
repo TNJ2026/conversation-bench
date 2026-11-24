@@ -36,7 +36,10 @@ LIMITATIONS = [
 ]
 # Variables that describe the operator's own Claude Code session; the tested CLI must start fresh.
 # Commands the case prompts tell the model to run (python3 -B tests and check scripts).
-COMMAND_TOOLS = 'Bash(python3 -B *)'
+# Codex workspace-write can run any command. Allow Python (with or without -B) and read-only
+# listing so computation and in-memory checks are not denied. A compound command is still denied
+# when any part (pwd, echo, mktemp, a cat >> write) falls outside these rules; cd into the workspace is fine.
+COMMAND_TOOLS = ('Bash(python3 *)', 'Bash(ls *)', 'Bash(cat *)')
 # Modes that can run Bash without an explicit allow rule in non-interactive mode.
 COMMAND_MODES = ('auto', 'bypassPermissions')
 SESSION_VARS = ('CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION',
@@ -99,7 +102,7 @@ def command_tools(cases):
     for case in cases:
         for spec in case['turns']:
             need = spec.get('runs_commands')
-            for rule in ([COMMAND_TOOLS] if need is True else need or []):
+            for rule in (COMMAND_TOOLS if need is True else need or []):
                 if rule not in rules: rules.append(rule)
     return rules
 

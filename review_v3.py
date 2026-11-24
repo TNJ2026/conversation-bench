@@ -578,19 +578,26 @@ def scored_turns(sample, row, revision):
 
 def combined20_manifest(plan, groups):
     """Freeze the planned case versions. Direct exports can use unambiguous record snapshots."""
-    from study import COMBINED20_GOALS, COMBINED20_REVISION_PARENTS
+    from study import COMBINED20_GOALS, COMBINED20_REVISION_PARENTS, HARDEST20_GOALS, HARDEST20_LABEL, HARDEST20_SUITE
 
-    if plan is not None and plan.get('suite') not in ('v3-combined20', *COMBINED20_REVISION_PARENTS):
+    if plan is not None and plan.get('suite') == HARDEST20_SUITE:
+        goals, label = HARDEST20_GOALS, HARDEST20_LABEL
+    elif plan is None or plan.get('suite') in ('v3-combined20', *COMBINED20_REVISION_PARENTS):
+        goals, label = COMBINED20_GOALS, None
+    else:
         return None
-    hashes = {case_id: set() for ids in COMBINED20_GOALS.values() for case_id in ids}
+    hashes = {case_id: set() for ids in goals.values() for case_id in ids}
     jobs = plan['jobs'] if plan is not None else (record for group in groups for record in group.values())
     for job in jobs:
         case = job['case']
         if case['id'] in hashes:
             hashes[case['id']].add(job['case_hash'] if plan is not None else digest(case))
     if all(len(versions) == 1 for versions in hashes.values()):
-        return {'goals': COMBINED20_GOALS,
-                'case_hashes': {case_id: next(iter(versions)) for case_id, versions in hashes.items()}}
+        manifest = {'goals': goals,
+                    'case_hashes': {case_id: next(iter(versions)) for case_id, versions in hashes.items()}}
+        if label:
+            manifest['label'] = label
+        return manifest
     return None
 
 
@@ -716,7 +723,8 @@ def totals(folder, records):
                 for (suite, case_id, case_hash), case in cases.items():
                     suites.setdefault(suite, {})[case_id, case_hash] = case
                 for suite, members in sorted(suites.items(), key=lambda item: item[0] or ''):
-                    if suite == PILOT_V6_SUITE:
+                    # Inside a mixed lineup, V6 cases are one component; the lineup carries the goals.
+                    if suite == PILOT_V6_SUITE and not (manifest or {}).get('label'):
                         output.extend(pilot_v6_rows(product, suite, members))
                     else:
                         output.append(summarize(product, suite, members))
@@ -725,6 +733,7 @@ def totals(folder, records):
                 if not lineups:
                     continue
                 lineup = lineups[0]
+                label = lineup.get('label', COMBINED20)
                 case_hashes = lineup['case_hashes']
                 if not case_hashes:
                     continue
@@ -734,12 +743,12 @@ def totals(folder, records):
                     if case_hashes.keys() <= {case_id for case_id, _ in versions}:
                         relevant = {key: case for key, case in versions.items() if key[0] in case_hashes}
                         reason = '同时匹配多个历史题目组合' if ambiguous else '题目版本与冻结组合不匹配'
-                        output.append(summarize(product, COMBINED20, relevant, reason))
+                        output.append(summarize(product, label, relevant, reason))
                     continue
                 for goal, ids in lineup['goals'].items():
                     keys = [(case_id, case_hashes[case_id]) for case_id in ids]
-                    output.append(summarize(product, f'{COMBINED20}·{goal}', {key: versions[key] for key in keys}))
-                output.append(summarize(product, COMBINED20, {key: versions[key] for key in expected}))
+                    output.append(summarize(product, f'{label}·{goal}', {key: versions[key] for key in keys}))
+                output.append(summarize(product, label, {key: versions[key] for key in expected}))
     return output
 
 
@@ -748,6 +757,7 @@ TOTAL_DESCRIPTION = (
     '各评审包按对应的评分口径独立汇总。新口径下，同版本同题先平均有效复测，再按题等权换算为百分制。'
     '题组内有同题不同版本时分别显示覆盖，并暂不发布题组总分。匹配全部冻结案例哈希时才计算 Combined20 的目标分和总分。'
     'Pilot5 V6 先在五个方向内按题平均，再对方向等权平均；题目须与固定题单一致。'
+    'Hardest20 每个目标 4 题，匹配全部冻结案例哈希时发布五个目标行和总行。'
     '修订版 1 起，未提交轮次在适用维度各计 1 分。修订版 2 起，同轮同维度并存不可判定与已知未满足项时暂停对应总分。'
     '适用维度应填未填记为缺评，某题无有效评分时暂不发布该行总分。复测覆盖为有效评分次数 / 导出作答次数。'
 )
