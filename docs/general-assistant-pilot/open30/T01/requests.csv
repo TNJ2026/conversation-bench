@@ -1,0 +1,5 @@
+request,start,end,approval
+R01,09:00,10:00,approved
+R02,09:30,10:30,approved
+R03,10:00,11:00,pending
+R04,11:00,12:00,approved
