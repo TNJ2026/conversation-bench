@@ -1,0 +1,25 @@
+import { chromium } from "playwright-core";
+const headless = process.env.HEADED !== "1";
+const browser = await chromium.launch({ channel: "chrome", headless, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+await page.goto(process.env.URL || "http://127.0.0.1:5179/");
+await page.waitForFunction(() => window.__game && window.__game.state === "menu", null, { timeout: 120000 });
+await page.uncheck("#optFull");
+await page.click("#startBtn");
+await page.waitForTimeout(800);
+const s1 = await page.evaluate(() => ({ state: window.__game.state, locked: document.pointerLockElement?.id }));
+console.log("after start:", s1);
+// real mouse movement under pointer lock rotates the view
+const y0 = await page.evaluate(() => window.__game.yaw);
+await page.mouse.move(700, 360); await page.mouse.move(800, 380);
+await page.waitForTimeout(100);
+const y1 = await page.evaluate(() => window.__game.yaw);
+console.log("mouse look yaw delta:", (y1 - y0).toFixed(3));
+await page.keyboard.press("Escape");
+await page.waitForTimeout(300);
+console.log("after Esc:", await page.evaluate(() => ({ state: window.__game.state, locked: !!document.pointerLockElement, pauseVisible: !document.getElementById("pause").classList.contains("hidden") })));
+await page.waitForTimeout(1200);
+await page.click("#resumeBtn");
+await page.waitForTimeout(800);
+console.log("after resume:", await page.evaluate(() => ({ state: window.__game.state, locked: !!document.pointerLockElement })));
+await browser.close();

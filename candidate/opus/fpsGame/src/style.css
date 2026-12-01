@@ -1,0 +1,324 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #9aa4ad;
+  font-family: "Barlow", "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+  color: #eef2f5;
+  user-select: none;
+}
+#game {
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  outline: none;
+  touch-action: none;
+}
+.hidden {
+  display: none !important;
+}
+
+/* ------------------------------------------------ overlays */
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, rgba(18, 26, 33, 0.55), rgba(12, 16, 20, 0.78));
+  backdrop-filter: blur(3px);
+  z-index: 20;
+}
+.card {
+  width: min(560px, 92vw);
+  padding: 34px 38px 30px;
+  background: rgba(16, 22, 27, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 3px solid #e3b51e;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+.card h1 {
+  margin: 0;
+  font-size: 44px;
+  letter-spacing: 0.08em;
+  font-weight: 800;
+}
+.card h1 span {
+  color: #e3b51e;
+}
+.card h2 {
+  margin: 4px 0 16px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  color: #b9c6cf;
+}
+.card p {
+  color: #c6d0d7;
+  line-height: 1.6;
+}
+.card .brief {
+  margin-bottom: 18px;
+}
+.keys {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 18px;
+  margin: 10px 0 18px;
+  font-size: 14px;
+  color: #c3ccd2;
+}
+.keys b {
+  display: inline-block;
+  min-width: 92px;
+  color: #fff;
+  font-weight: 700;
+}
+.opt {
+  display: block;
+  font-size: 13px;
+  color: #9fb0bb;
+  margin-bottom: 18px;
+}
+button {
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 12px 30px;
+  margin-right: 10px;
+  color: #10161b;
+  background: #e3b51e;
+  border: none;
+  cursor: pointer;
+}
+button:hover {
+  background: #f2c83a;
+}
+button.ghost {
+  background: transparent;
+  color: #dfe6ea;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+.small {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+/* ------------------------------------------------ HUD */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  --g: 9px;
+  transition: opacity 0.12s;
+}
+#crosshair i {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+#crosshair .t,
+#crosshair .b {
+  width: 2px;
+  height: 8px;
+  left: -1px;
+}
+#crosshair .l,
+#crosshair .r {
+  width: 8px;
+  height: 2px;
+  top: -1px;
+}
+#crosshair .t {
+  top: calc(-1 * var(--g) - 8px);
+}
+#crosshair .b {
+  top: var(--g);
+}
+#crosshair .l {
+  left: calc(-1 * var(--g) - 8px);
+}
+#crosshair .r {
+  left: var(--g);
+}
+#crosshair .c {
+  width: 2px;
+  height: 2px;
+  left: -1px;
+  top: -1px;
+}
+#crosshair.blocked i {
+  background: #ff8a3c;
+}
+#hitmarker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  opacity: 0;
+  background:
+    linear-gradient(45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%),
+    linear-gradient(-45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%);
+  -webkit-mask: radial-gradient(circle, transparent 5px, #000 6px);
+  mask: radial-gradient(circle, transparent 5px, #000 6px);
+}
+#hitmarker.kill {
+  background:
+    linear-gradient(45deg, transparent 43%, #ff5a3c 43%, #ff5a3c 57%, transparent 57%),
+    linear-gradient(-45deg, transparent 43%, #ff5a3c 43%, #ff5a3c 57%, transparent 57%);
+}
+#hint {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 46px);
+  transform: translateX(-50%);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ffd27a;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  opacity: 0;
+  transition: opacity 0.15s;
+  white-space: nowrap;
+}
+#alertTag {
+  position: absolute;
+  left: 50%;
+  top: 9%;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: #fff;
+  background: rgba(200, 40, 20, 0.72);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+#vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(150, 0, 0, 0.75) 100%);
+  opacity: 0;
+}
+#dmgDir {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240px;
+  height: 240px;
+  margin: -120px 0 0 -120px;
+  border-radius: 50%;
+  border-top: 6px solid rgba(255, 60, 30, 0.85);
+  opacity: 0;
+}
+.panel {
+  position: absolute;
+  bottom: 28px;
+  padding: 10px 16px 12px;
+  background: linear-gradient(180deg, rgba(12, 18, 22, 0.55), rgba(12, 18, 22, 0.7));
+  border-left: 3px solid #e3b51e;
+  min-width: 150px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.panel .label {
+  font-size: 12px;
+  letter-spacing: 0.25em;
+  color: #aab8c2;
+}
+.panel .value {
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.panel small {
+  font-size: 18px;
+  color: #b8c4cc;
+}
+#hpPanel {
+  left: 28px;
+}
+#hpPanel .bar {
+  height: 5px;
+  margin-top: 6px;
+  background: rgba(255, 255, 255, 0.15);
+}
+#hpBar {
+  height: 100%;
+  width: 100%;
+  background: #e8eef2;
+  transition: width 0.15s;
+}
+#hpPanel.low #hpBar {
+  background: #ff5a3c;
+}
+#hpPanel.low .value {
+  color: #ff8a6c;
+}
+#enemyPanel {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 22px;
+  bottom: auto;
+  text-align: center;
+  border-left: none;
+  border-top: 3px solid #e3b51e;
+  min-width: 130px;
+}
+#enemyPanel .value {
+  font-size: 30px;
+}
+#ammoPanel {
+  right: 28px;
+  text-align: right;
+  border-left: none;
+  border-right: 3px solid #e3b51e;
+}
+#ammoPanel.empty .value {
+  color: #ff8a6c;
+}
+#reloadBar {
+  height: 4px;
+  margin-top: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  opacity: 0;
+}
+#reloadBar div {
+  height: 100%;
+  width: 0;
+  background: #e3b51e;
+}
+#stance {
+  position: absolute;
+  left: 28px;
+  bottom: 118px;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: #cfd8de;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+#perf {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  font: 12px/1.4 ui-monospace, Menlo, monospace;
+  color: #e9f0f3;
+  text-shadow: 0 1px 2px #000;
+  white-space: pre;
+  text-align: right;
+}

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RELAY / 09 · 风雪堆场</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="render-canvas" tabindex="0"></canvas>
+
+    <!-- In-Game Tactical HUD -->
+    <div id="hud" class="hud hidden">
+      <!-- Top Bar: Mission & Remaining Hostiles -->
+      <div class="hud-top">
+        <div class="hud-sector">
+          <span class="sector-tag">SECTOR // RELAY-09</span>
+          <span class="sector-sub">露天转运堆场 · 清除巡逻单元</span>
+        </div>
+        <div class="hud-enemies" data-testid="hud-enemies">
+          <span class="hud-label">剩余敌机</span>
+          <span id="enemy-count" class="hud-value accent-amber">4 / 4</span>
+        </div>
+      </div>
+
+      <!-- Center Dynamic Crosshair, Hitmarker & Muzzle Obstruction Indicator -->
+      <div id="crosshair" class="crosshair">
+        <span class="ch-line ch-top"></span>
+        <span class="ch-line ch-right"></span>
+        <span class="ch-line ch-bottom"></span>
+        <span class="ch-line ch-left"></span>
+        <span class="ch-dot"></span>
+      </div>
+      <div id="hitmarker" class="hitmarker hidden">
+        <span class="hm-a"></span>
+        <span class="hm-b"></span>
+      </div>
+      <div id="muzzle-blocked" class="muzzle-blocked hidden" data-testid="muzzle-blocked">
+        ✕ 枪口受阻
+      </div>
+      <div id="alert-indicator" class="alert-indicator hidden">
+        ⚠ 敌方锁定预警
+      </div>
+
+      <!-- Damage Vignette -->
+      <div id="damage-flash" class="damage-flash"></div>
+
+      <!-- Bottom Bar: Health, Stance & K-09 Ammo -->
+      <div class="hud-bottom">
+        <div class="hud-card health-card" data-testid="hud-health">
+          <div class="card-row">
+            <span class="hud-label">生命值 HP</span>
+            <span id="stance-tag" class="stance-tag">站立</span>
+          </div>
+          <div class="hp-main">
+            <span id="hp-value" class="hud-value">100</span>
+            <div class="hp-bar-track">
+              <div id="hp-bar-fill" class="hp-bar-fill" style="width: 100%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-card ammo-card" data-testid="hud-ammo">
+          <div class="card-row">
+            <span class="hud-label">K-09 步枪</span>
+            <span id="weapon-state" class="weapon-state">待发</span>
+          </div>
+          <div class="ammo-main">
+            <span id="ammo-mag" class="hud-value">24</span>
+            <span class="ammo-sep">/</span>
+            <span id="ammo-reserve" class="ammo-reserve">96</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Start / Pause / Victory / Defeat Modal Overlay -->
+    <div id="overlay" class="overlay">
+      <div class="modal-panel">
+        <div class="modal-kicker" id="modal-kicker">WINTER TACTICAL OPERATION</div>
+        <h1 class="modal-title" id="modal-title">RELAY / 09 · 风雪堆场</h1>
+        <p class="modal-desc" id="modal-desc">
+          暴雪封锁的 09 号工业中继堆场内有 4 台武装巡逻机器人正在游弋。利用货柜、混凝土柱、设备间与低顶检修架迂回掩护，使用 K-09 步枪清除全部敌机。
+        </p>
+
+        <div class="keybind-grid" id="keybind-grid">
+          <div><kbd>WASD</kbd> 移动</div>
+          <div><kbd>鼠标</kbd> 观察瞄准</div>
+          <div><kbd>Shift</kbd> 向前冲刺</div>
+          <div><kbd>Ctrl</kbd> 蹲下（低顶自动保持）</div>
+          <div><kbd>左键</kbd> 射击</div>
+          <div><kbd>按住右键</kbd> 机械瞄准</div>
+          <div><kbd>R</kbd> 更换弹匣</div>
+          <div><kbd>Esc</kbd> 暂停 / 释放鼠标</div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-primary" data-testid="btn-start" type="button" class="action-btn primary">
+            开始行动（锁定鼠标）
+          </button>
+          <button id="btn-restart" data-testid="btn-restart" type="button" class="action-btn secondary hidden">
+            重新开始
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

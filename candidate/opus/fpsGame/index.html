@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RELAY / 09 · 风雪堆场</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <canvas id="game" tabindex="0"></canvas>
+
+    <div id="hud" class="hidden">
+      <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="c"></i></div>
+      <div id="hitmarker"></div>
+      <div id="hint"></div>
+      <div id="alertTag">⚠ 已被发现</div>
+      <div id="dmgDir"></div>
+      <div id="vignette"></div>
+      <div class="panel" id="hpPanel">
+        <div class="label">生命</div>
+        <div class="value"><span id="hpVal">100</span></div>
+        <div class="bar"><div id="hpBar"></div></div>
+      </div>
+      <div class="panel" id="enemyPanel">
+        <div class="label">巡逻机器人</div>
+        <div class="value"><span id="enemyVal">4</span><small> / 4</small></div>
+      </div>
+      <div class="panel" id="ammoPanel">
+        <div class="label">K-09</div>
+        <div class="value"><span id="ammoVal">24</span><small> / <span id="reserveVal">96</span></small></div>
+        <div id="reloadBar"><div></div></div>
+      </div>
+      <div id="stance"></div>
+      <div id="perf"></div>
+    </div>
+
+    <div id="loading" class="overlay">
+      <div class="card">
+        <h1>RELAY <span>/ 09</span></h1>
+        <h2>风雪堆场</h2>
+        <p id="loadText">正在生成材质与场景…</p>
+      </div>
+    </div>
+
+    <div id="menu" class="overlay hidden">
+      <div class="card">
+        <h1>RELAY <span>/ 09</span></h1>
+        <h2>风雪堆场</h2>
+        <p class="brief">北闸堆场有四台巡逻机器人失控。利用货柜与混凝土掩体，清除全部目标。</p>
+        <div class="keys">
+          <div><b>WASD</b> 移动</div>
+          <div><b>鼠标</b> 转向</div>
+          <div><b>Shift</b> 向前冲刺</div>
+          <div><b>Ctrl / C</b> 蹲下</div>
+          <div><b>左键</b> 射击</div>
+          <div><b>右键(按住)</b> 瞄准</div>
+          <div><b>R</b> 换弹</div>
+          <div><b>Esc</b> 暂停</div>
+        </div>
+        <label class="opt"><input type="checkbox" id="optFull" checked /> 全屏并锁定键盘（推荐：避免 Ctrl+W 关闭标签页）</label>
+        <button id="startBtn">开始作战</button>
+      </div>
+    </div>
+
+    <div id="pause" class="overlay hidden">
+      <div class="card">
+        <h2>已暂停</h2>
+        <p id="pauseReason">按下按钮继续，鼠标将重新锁定。</p>
+        <button id="resumeBtn">继续</button>
+        <button id="restartBtn2" class="ghost">重新开始</button>
+      </div>
+    </div>
+
+    <div id="result" class="overlay hidden">
+      <div class="card">
+        <h1 id="resultTitle">任务完成</h1>
+        <p id="resultText"></p>
+        <button id="restartBtn">立即重开</button>
+        <p class="small">或按 Enter 重开</p>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

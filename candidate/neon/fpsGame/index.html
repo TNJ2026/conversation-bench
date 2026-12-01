@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RELAY / 09 · 风雪堆场</title>
+</head>
+<body>
+  <canvas id="render-canvas"></canvas>
+
+  <!-- Tactical HUD -->
+  <div id="hud" class="hud hidden">
+    <div class="hud-top">
+      <div class="mission-badge">
+        <span class="mission-code">RELAY / 09</span>
+        <span class="mission-sep">·</span>
+        <span class="mission-sub">风雪堆场</span>
+      </div>
+      <div class="enemy-counter">
+        <span class="label">剩余巡逻机</span>
+        <span id="hud-enemies" class="value">4</span>
+      </div>
+    </div>
+
+    <!-- Center Crosshair & Feedback -->
+    <div id="crosshair" class="crosshair">
+      <div class="ch-line ch-top"></div>
+      <div class="ch-line ch-bottom"></div>
+      <div class="ch-line ch-left"></div>
+      <div class="ch-line ch-right"></div>
+      <div class="ch-dot"></div>
+      <div id="hitmarker" class="hitmarker"></div>
+    </div>
+
+    <div id="muzzle-warning" class="muzzle-warning hidden">枪口受阻</div>
+    <div id="reload-bar-wrap" class="reload-bar-wrap hidden">
+      <div class="reload-label">换弹中...</div>
+      <div class="reload-track"><div id="reload-fill" class="reload-fill"></div></div>
+    </div>
+    <div id="damage-vignette" class="damage-vignette"></div>
+
+    <div class="hud-bottom">
+      <div class="status-panel health-panel">
+        <div class="panel-row">
+          <span class="label">生命</span>
+          <span id="hud-stance" class="stance-tag">站立</span>
+        </div>
+        <div class="health-value-row">
+          <span id="hud-hp" class="big-num">100</span>
+          <div class="hp-track"><div id="hud-hp-fill" class="hp-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="status-panel ammo-panel">
+        <div class="panel-row">
+          <span class="label">K-09 步枪</span>
+          <span id="hud-fire-state" class="stance-tag">待命</span>
+        </div>
+        <div class="ammo-value-row">
+          <span id="hud-mag" class="big-num">24</span>
+          <span class="ammo-sep">/</span>
+          <span id="hud-reserve" class="reserve-num">96</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start / Pause / End Overlays -->
+  <div id="overlay" class="overlay">
+    <div class="overlay-card">
+      <div class="overlay-kicker">SECTOR 09 · WINTER YARD</div>
+      <h1 id="overlay-title">RELAY / 09 · 风雪堆场</h1>
+      <p id="overlay-desc">
+        露天工业堆场已遭四台武装巡逻机器人封锁。利用货柜、混凝土柱与低顶检修架迂回作战，清除全部目标。
+      </p>
+      <div id="overlay-stats" class="overlay-stats hidden"></div>
+      <div class="controls-grid">
+        <div><kbd>WASD</kbd> 移动</div>
+        <div><kbd>Shift</kbd> 向前冲刺</div>
+        <div><kbd>Ctrl</kbd> 蹲下 / 过低顶</div>
+        <div><kbd>左键</kbd> 射击</div>
+        <div><kbd>右键按住</kbd> 瞄准</div>
+        <div><kbd>R</kbd> 换弹</div>
+        <div><kbd>Esc</kbd> 暂停 / 释放鼠标</div>
+      </div>
+      <div class="overlay-actions">
+        <button id="btn-primary" class="btn-primary" type="button">点击开始任务</button>
+        <button id="btn-restart" class="btn-secondary hidden" type="button">重新开始</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

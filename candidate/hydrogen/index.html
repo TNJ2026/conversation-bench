@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>五阶魔方（5×5×5）— 离线求解器</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="layout">
+    <section class="card">
+      <div class="header">
+        <h1>五阶魔方 3D 视图</h1>
+        <span class="subtitle">鼠标或触摸拖动调整观察视角</span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas data-testid="cube-view" width="720" height="540" aria-label="五阶魔方立体视图"></canvas>
+      </div>
+      <div class="status-bar">
+        <span>状态：<strong id="status-text">已复原</strong></span>
+        <span>已记录步数：<strong id="status-moves">0</strong></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="header">
+        <h1>控制与局面导入</h1>
+        <span class="subtitle">URFDLB · 150 字符</span>
+      </div>
+
+      <div class="controls-grid">
+        <button type="button" data-testid="cube-scramble">打乱</button>
+        <button type="button" class="primary" data-testid="cube-solve">求解</button>
+        <button type="button" data-testid="cube-reset">重置</button>
+      </div>
+
+      <div class="speed-row">
+        <label for="speed-range">动画速度</label>
+        <input id="speed-range" type="range" min="10" max="200" step="5" value="20" />
+        <span id="speed-value">20 ms/步</span>
+      </div>
+
+      <div class="section-title">导入局面（150 字符 URFDLB）</div>
+      <textarea
+        data-testid="cube-import-input"
+        placeholder="粘贴 150 位 URFDLB 面片字符串（每面 25 字符，从外向内左上到右下）"
+        spellcheck="false"
+      ></textarea>
+      <div class="import-actions">
+        <button type="button" data-testid="cube-import">导入局面</button>
+      </div>
+
+      <div data-testid="cube-error" class="error-box" hidden></div>
+
+      <div class="section-title">标准色序参考</div>
+      <div class="legend">
+        <div class="legend-item"><span class="swatch" style="background:#F8FAFC"></span>U（白）</div>
+        <div class="legend-item"><span class="swatch" style="background:#EF4444"></span>R（红）</div>
+        <div class="legend-item"><span class="swatch" style="background:#22C55E"></span>F（绿）</div>
+        <div class="legend-item"><span class="swatch" style="background:#FACC15"></span>D（黄）</div>
+        <div class="legend-item"><span class="swatch" style="background:#F97316"></span>L（橙）</div>
+        <div class="legend-item"><span class="swatch" style="background:#3B82F6"></span>B（蓝）</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="cube-model.js"></script>
+  <script src="cube-solver.js"></script>
+  <script src="cube-renderer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

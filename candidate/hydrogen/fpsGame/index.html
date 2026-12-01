@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RELAY / 09 · 风雪堆场</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <canvas id="render-canvas" data-testid="game-canvas"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hud" hidden>
+    <div class="hud-top">
+      <div class="hud-badge">RELAY / 09 · 风雪堆场</div>
+      <div class="hud-enemies" id="hud-enemies" data-testid="hud-enemies">剩余目标: 4 / 4</div>
+    </div>
+
+    <div class="crosshair" id="crosshair" data-testid="crosshair">
+      <span class="ch-line ch-top"></span>
+      <span class="ch-line ch-bottom"></span>
+      <span class="ch-line ch-left"></span>
+      <span class="ch-line ch-right"></span>
+      <span class="ch-dot"></span>
+    </div>
+
+    <div class="hitmarker" id="hitmarker"></div>
+    <div class="damage-vignette" id="damage-vignette"></div>
+    <div class="muzzle-blocked-tip" id="muzzle-blocked-tip" hidden>枪口被近处掩体遮挡</div>
+
+    <div class="hud-bottom">
+      <div class="hud-stat">
+        <span class="hud-label">生命</span>
+        <span class="hud-value" id="hud-hp" data-testid="hud-hp">100</span>
+        <div class="hp-bar"><div class="hp-fill" id="hp-fill" style="width:100%"></div></div>
+      </div>
+      <div class="hud-stat hud-ammo-box">
+        <span class="hud-label">K-09 步枪</span>
+        <span class="hud-value" id="hud-ammo" data-testid="hud-ammo">24 / 96</span>
+        <span class="hud-reload-tip" id="hud-reload-tip" hidden>换弹中…</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start / Pause / Result Overlay -->
+  <div id="overlay" class="overlay" data-testid="game-overlay">
+    <div class="overlay-card">
+      <div class="overlay-tag">TACTICAL WINTER YARD</div>
+      <h1 id="overlay-title">RELAY / 09 · 风雪堆场</h1>
+      <p id="overlay-desc">
+        清除堆场内的 4 台巡逻战斗机器人。利用货柜、混凝土柱与低顶检修架作为掩体。注意贴近掩体时枪口与视线的视差。
+      </p>
+      <div class="controls-grid">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</div>
+        <div><kbd>Shift</kbd> 冲刺 · <kbd>Ctrl</kbd> 蹲下</div>
+        <div><kbd>左键</kbd> 射击 · <kbd>右键</kbd> 瞄准</div>
+        <div><kbd>R</kbd> 换弹 · <kbd>Esc</kbd> 暂停</div>
+      </div>
+      <div class="overlay-actions">
+        <button type="button" id="btn-start" class="btn-primary" data-testid="btn-start">点击进入堆场</button>
+        <button type="button" id="btn-restart" class="btn-secondary" data-testid="btn-restart" hidden>重新开始</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

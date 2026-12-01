@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Carbon 五阶魔方 (5×5×5)</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <!-- Left Column: Interactive 3D Cube View -->
+    <section class="stage-card" aria-label="五阶魔方三维视图区">
+      <header class="stage-header">
+        <div>
+          <h1 class="brand-title">五阶魔方 5×5×5</h1>
+          <p class="brand-sub">拖拽画面自由旋转观察视角（不改变魔方逻辑状态）</p>
+        </div>
+        <span id="status-badge" class="badge badge-solved">已复原</span>
+      </header>
+
+      <div class="canvas-wrap">
+        <canvas data-testid="cube-view" class="cube-canvas" width="540" height="540"></canvas>
+      </div>
+
+      <footer class="stage-footer">
+        <div class="color-legend" aria-label="六面固定颜色图例">
+          <span class="legend-chip"><i class="swatch" style="background:#f8fafc"></i>U 白</span>
+          <span class="legend-chip"><i class="swatch" style="background:#ef4444"></i>R 红</span>
+          <span class="legend-chip"><i class="swatch" style="background:#22c55e"></i>F 绿</span>
+          <span class="legend-chip"><i class="swatch" style="background:#facc15"></i>D 黄</span>
+          <span class="legend-chip"><i class="swatch" style="background:#f97316"></i>L 橙</span>
+          <span class="legend-chip"><i class="swatch" style="background:#3b82f6"></i>B 蓝</span>
+        </div>
+        <button type="button" id="btn-reset-view" class="btn btn-sm">摆正观察视角</button>
+      </footer>
+    </section>
+
+    <!-- Right Column: Controls, Import, Quick Layer Moves & Move Log -->
+    <section class="control-card" aria-label="控制面板">
+      <div class="section-block">
+        <div class="section-title-row">
+          <h2 class="section-title">核心操作</h2>
+        </div>
+        <div class="primary-actions">
+          <button type="button" data-testid="cube-scramble" class="btn">打乱</button>
+          <button type="button" data-testid="cube-solve" class="btn btn-solve">求解</button>
+          <button type="button" data-testid="cube-reset" class="btn btn-reset">重置</button>
+        </div>
+        <div class="speed-row">
+          <label for="anim-speed">单步旋转播放时长</label>
+          <select id="anim-speed" class="speed-select">
+            <option value="24">快速 (24 ms/步)</option>
+            <option value="36" selected>标准 (36 ms/步)</option>
+            <option value="90">慢速演示 (90 ms/步)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-title-row">
+          <h2 class="section-title">局面导入（150 字符 URFDLB 面序）</h2>
+          <button type="button" id="btn-copy-state" class="btn btn-sm">填入当前面片</button>
+        </div>
+        <textarea
+          data-testid="cube-import-input"
+          class="import-textarea"
+          rows="3"
+          spellcheck="false"
+          placeholder="输入长度 150 的 URFDLB 面片字符串（支持整体旋转过的合法五阶局面）"
+        ></textarea>
+        <div class="import-actions">
+          <button type="button" data-testid="cube-import" class="btn btn-accent">导入局面</button>
+        </div>
+        <div data-testid="cube-error" class="error-banner" role="alert" hidden></div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-title-row">
+          <h2 class="section-title">手动层转体验（外层 / 双层 / 内层 / 整块）</h2>
+        </div>
+        <div id="quick-turn-bar" class="quick-moves">
+          <button type="button" class="btn btn-sm" data-move="U">U</button>
+          <button type="button" class="btn btn-sm" data-move="U'">U'</button>
+          <button type="button" class="btn btn-sm" data-move="R">R</button>
+          <button type="button" class="btn btn-sm" data-move="R'">R'</button>
+          <button type="button" class="btn btn-sm" data-move="F">F</button>
+          <button type="button" class="btn btn-sm" data-move="F'">F'</button>
+          <button type="button" class="btn btn-sm" data-move="Rw">Rw</button>
+          <button type="button" class="btn btn-sm" data-move="Uw">Uw</button>
+          <button type="button" class="btn btn-sm" data-move="2R">2R</button>
+          <button type="button" class="btn btn-sm" data-move="3U">3U</button>
+          <button type="button" class="btn btn-sm" data-move="2-3Rw">2-3Rw</button>
+          <button type="button" class="btn btn-sm" data-move="5Uw">5Uw</button>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-title-row">
+          <h2 class="section-title">已完成旋转记录 (moveLog)</h2>
+          <span style="font-size:12.5px;color:#94a3b8;">共 <strong id="move-count" style="color:#f8fafc;">0</strong> 步</span>
+        </div>
+        <div id="move-log-box" class="movelog-box" aria-live="polite">（暂无记录）</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./cube-core.js"></script>
+  <script src="./cube-solver.js"></script>
+  <script src="./cube-renderer.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
