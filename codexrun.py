@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent
 METHOD = 'codex-cli'
 TITLE = 'Codex CLI 批量测试'
 WORKSPACE_PREFIX = 'codex-bench-'
+EFFORTS = ('minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
 EXECUTION_COLUMNS = (
     ('elapsed_seconds', '生成耗时（秒）'),
     ('input_tokens', '输入 token'),
@@ -89,12 +90,12 @@ def execution_cells(execution):
     return cells
 
 
-def arm_specs(values, effort):
+def arm_specs(values, effort, efforts=EFFORTS):
     arms = []
     for value in values:
         model, sep, override = value.rpartition('@')
         model, selected = (model, override) if sep else (value, effort)
-        if not model.strip() or model.startswith('-') or selected not in ('minimal','low','medium','high','xhigh','max','ultra'):
+        if not model.strip() or model.startswith('-') or selected not in efforts:
             raise ValueError('模型格式为模型ID或模型ID@推理强度；强度需由目标模型支持')
         arm = dict(id=f'A{len(arms)+1:02}', model=model, effort=selected)
         if any((a['model'],a['effort']) == (model,selected) for a in arms):
@@ -103,8 +104,9 @@ def arm_specs(values, effort):
     return arms
 
 
-def prepare(args, catalog=None):
-    arms = arm_specs(args.model, args.effort)
+def prepare(args, catalog=None, *, backend=None, executable=None, settings=None):
+    backend = backend or sys.modules[__name__]
+    arms = arm_specs(args.model, args.effort, backend.EFFORTS)
     if catalog is None:
         catalog = study.load_catalog(args.suite, ROOT)
     requested = args.cases.split(',') if args.cases else None
@@ -113,8 +115,9 @@ def prepare(args, catalog=None):
     cases = [c for c in catalog if requested is None or c['id'] in requested]
     if args.repeat < 1: raise ValueError('repeat必须为正整数')
     destination = Path(args.output).expanduser().resolve()
-    binary = shutil.which(args.codex)
-    if not binary: raise ValueError('找不到Codex CLI：'+args.codex)
+    executable = args.codex if executable is None else executable
+    binary = shutil.which(executable)
+    if not binary: raise ValueError(f'找不到 {backend.METHOD} 可执行文件：{executable}')
     version = subprocess.run([binary,'--version'],capture_output=True,text=True,check=True,timeout=15).stdout.strip()
     jobs = []
     for repeat in range(1,args.repeat+1):
@@ -122,9 +125,11 @@ def prepare(args, catalog=None):
             ordered = study.product_order(arms,index,repeat)
             for arm in ordered:
                 jobs.append(dict(id=f'J{len(jobs)+1:04}',arm=arm,case=case,case_hash=study.digest(case),repeat=repeat))
-    plan = dict(version=1,runner='codex-cli',created=study.stamp(),suite=args.suite,
+    plan = dict(version=1,runner=backend.METHOD,created=study.stamp(),suite=args.suite,
                 binary=str(Path(binary).resolve()),cli_version=version,timeout=args.timeout,
-                arms=arms,jobs=jobs,limitations=LIMITATIONS)
+                arms=arms,jobs=jobs,limitations=backend.LIMITATIONS)
+    if settings is not None:
+        plan['cli_settings'] = settings
     destination.mkdir(parents=True,exist_ok=False)
     study.save(destination/'plan.json',plan)
     study.save(destination/'plan-binding.json',{'sha256':study.digest(plan)})
@@ -171,7 +176,7 @@ def child_env():
     return None  # inherit the caller's environment unchanged
 
 
-def invoke(cmd, prompt, workspace, raw, timeout, parse=None, env=None):
+def invoke(cmd, prompt, workspace, raw, timeout, parse=None, env=None, encode_prompt=str.encode):
     raw.mkdir(parents=True,exist_ok=False)
     (raw/'prompt.txt').write_text(prompt,encoding='utf-8')
     study.save(raw/'command.json',cmd)
@@ -179,7 +184,7 @@ def invoke(cmd, prompt, workspace, raw, timeout, parse=None, env=None):
     with (raw/'events.jsonl').open('wb') as out, (raw/'stderr.log').open('wb') as err:
         process = subprocess.Popen(cmd,cwd=workspace,stdin=subprocess.PIPE,stdout=out,stderr=err,start_new_session=True,env=env)
         try:
-            process.communicate(prompt.encode(),timeout=timeout)
+            process.communicate(encode_prompt(prompt),timeout=timeout)
         except (subprocess.TimeoutExpired,KeyboardInterrupt) as error:
             with contextlib.suppress(ProcessLookupError): os.killpg(process.pid,signal.SIGTERM)
             try: process.communicate(timeout=3)
@@ -255,6 +260,8 @@ def execute(folder, backend=None):
     webbench = plan.get('suite') == 'webbench'
     if study.digest(plan)!=study.load(folder/'plan-binding.json')['sha256']:
         raise ValueError('计划已修改；请为新配置创建新计划，避免混合结果')
+    if plan.get('runner') != backend.METHOD:
+        raise ValueError(f'计划使用 {plan.get("runner")}，当前运行器是 {backend.METHOD}')
     with (folder/'.run.lock').open('a') as lock:
         try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError: raise ValueError('该计划正在运行，拒绝并发重复请求')
@@ -289,7 +296,8 @@ def execute(folder, backend=None):
                     raw=folder/'raw'/job['id']/f'turn-{number}'
                     prompt=study.case_prompt(case,number,record['turns'])
                     result=invoke(backend.command(plan,arm,record['thread_id']),prompt,workspace,raw,plan['timeout'],
-                                  parse=backend.parse_events,env=backend.child_env())
+                                  parse=backend.parse_events,env=backend.child_env(),
+                                  encode_prompt=getattr(backend,'encode_prompt',str.encode))
                     thread=result['thread'] or record['thread_id']
                     thread_error = None
                     if result['thread'] and record['thread_id'] and result['thread']!=record['thread_id']:

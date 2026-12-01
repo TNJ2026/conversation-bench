@@ -1,6 +1,6 @@
 # Conversation Bench
 
-AI短会话体验对照测试工具（V3），Python 3.9+，无第三方依赖。桌面对照支持DSH、ChatGPT和Hermes；`dshrun.py`、`codexrun.py`、`clauderun.py` 可通过 DSH SDK、Codex CLI 或 Claude Code CLI 顺序执行同一套题目。长会话自动实验（V6–V15、历史查回插件、有界交付）已于2026-11-17移除。
+AI短会话体验对照测试工具（V3），Python 3.9+，无第三方依赖。桌面对照支持DSH、ChatGPT和Hermes；`dshrun.py`、`codexrun.py`、`clauderun.py`、`agyrun.py` 可通过 DSH SDK、Codex CLI、Claude Code CLI 或 Antigravity CLI 顺序执行同一套题目。长会话自动实验（V6–V15、历史查回插件、有界交付）已于2026-11-17移除。
 
 - [完整中文说明](README.zh-CN.md)
 
@@ -25,3 +25,7 @@ python3 -m unittest -q
 ## Codex CLI 批量运行
 
 `codexrun.py` 支持指定多个模型与推理强度，默认使用 Hardest20，全部可顺序自动执行。先 `prepare` 冻结计划，再 `run` 批量调用；每题独立会话，同题逐轮恢复，保存原始事件与失败记录。见[使用说明与隔离边界](docs/codex-cli-batch.md)。CLI逻辑分离不等于严格保密隔离，也不代表桌面端测试。
+
+## Antigravity CLI 批量运行
+
+`agyrun.py` 用 `agy` 运行 Hardest20，保存原答、工具事件、权限拒绝及产物，支持导出评审包。用法见 [Hardest20 运行说明](docs/hardest20.md#antigravity-cli)。

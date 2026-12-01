@@ -49,3 +49,21 @@ python3 clauderun.py prepare --suite v3-hardest20 --model 'claude-opus-5-5@mediu
 ```
 
 已停用题组（Combined8/10/11/20 及其加难版和改写版、Advanced5、Challenge3、Guard4、Extension10、Pilot5 V6、两个 adaptive 试点）的计划不能再导出。`studies/` 中的历史记录和已生成的报告保留，但不能用当前代码重新导出或补跑隐藏回归。
+
+### Antigravity CLI
+
+先用 `agy models` 查看当前账号可用的模型 ID。以下命令准备全部 20 题。只运行指定题目时可在 `prepare` 加上 `--cases` 和逗号分隔的题目 ID。
+
+```sh
+agy models
+python3 agyrun.py prepare --suite v3-hardest20 --model gemini-4-neon-medium \
+  --effort medium --allow-command 'python3 -B -m unittest -v' \
+  --output studies/hardest20-agy-medium
+python3 agyrun.py run --study studies/hardest20-agy-medium
+python3 challenge_verify.py --study studies/hardest20-agy-medium --regress
+python3 agyrun.py export --study studies/hardest20-agy-medium
+```
+
+每题从独立临时工作区启动，按 `agy` 返回的会话 ID 续接。题面经标准输入发送，原答、工具事件、权限拒绝、用量与文件快照保存在运行目录。可用 `agyrun.py report --study <目录>` 重新生成报告。
+
+运行器使用 `--sandbox` 和 `accept-edits` 模式，保留当前账号和全局配置。本次额外批准的命令规则随计划冻结。上面的规则仅涵盖指定测试命令，其他需要批准的终端命令可在准备计划时用额外的 `--allow-command` 明确授权。若命令被拒，原始事件会保留对应证据。失败后可为受影响的题目创建新计划重跑。
